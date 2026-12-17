@@ -1369,10 +1369,11 @@ window.TERMS = {
 
 </script>
   <script>
-// BSc (DSBD) degree rules. Terms use a calendar year and F, S or U.
+// BSc (DSBD) and BEng (AI) degree rules. Terms use a calendar year and F, S or U.
 (() => {
   const db = window.CATALOG, words = s => s.split(' ');
-  const selective = {
+  const ai = window.AI_PROGRAM;
+  const selective = ai ? ai.electives(2026) : {
     theory: words('DSAA1085 DSAA3041 DSAA3070 DSAA3071 DSAA3072 DSAA3073 DSAA4086 FTEC3130 DSAA2088'),
     system: words('DSAA2042 DSAA2049 DSAA3032 DSAA4012 DSAA4040'),
     data: words('DSAA1001 DSAA3055 DSAA4031 DSAA4032 FTEC4280 AIAA3111'),
@@ -1380,14 +1381,19 @@ window.TERMS = {
     cross: words('DSAA3074 DSAA4018 DSAA4019 DSAA4070')
   };
   const areas = Object.keys(selective), choices = Object.values(selective).flat();
-  const required = words('DSAA2012 DSAA2031 DSAA2043 DSAA2044 DLED3020 DLED4020 DSAA4591');
-  const split = {DSAA4591:[3,3], DLED4020:[1,2], UCUG1001:[2,1], CCH:[2,1]};
-  const docs = y=>`https://document.hkust-gz.edu.cn/office/viewer?key=${Math.min(y,2025)-743}`;
+  const electivesFor = y=>ai ? ai.electives(y) : selective;
+  const choicesFor = y=>ai ? Object.values(electivesFor(y)).flat() : choices;
+  const limits = {fundamental:ai?21:31,required:ai?40:30};
+  const sampleTarget=ai?'AIAA3225':'DSAA2012';
+  const fundamentalGoal=s=>ai&&s.y<2025&&s.plan.UFUG2601>=0&&!s.slots.UFUG2601?22:limits.fundamental;
+  const required = ai ? ai.required : words('DSAA2012 DSAA2031 DSAA2043 DSAA2044 DLED3020 DLED4020 DSAA4591');
+  const split = {[ai?'AIAA4490':'DSAA4591']:[3,3], DLED4020:[1,2], UCUG1001:[2,1], CCH:[2,1]};
+  const docs = ai ? ai.docs : y=>`https://document.hkust-gz.edu.cn/office/viewer?key=${Math.min(y,2025)-743}`;
   const slots = { CCH:'HMW', CCE1:'E-Comm', CCE2:'E-Comm', CCC:'C-Comm', CCT:'CTDL', CCA:'Arts', CCU:'Humanities', CCS1:'Social Analysis', CCS2:'Broadening', CCB:'Broadening / UxOP', FE1:'Free elective', FE2:'Free elective' };
   const isSlot = c=>Object.hasOwn(slots,c);
-  const group = y=>({calc1:words('UFUG1102 UFUG1105'),calc2:words('UFUG1103 UFUG1106'),cs:y===2023?['UFUG1601']:words('UFUG1601 UFUG1603'),algebra:y===2023?['UFUG2103']:words('UFUG2103 UFUG2102'),science:words('UFUG1301 UFUG1302 UFUG1401 UFUG1501 UFUG1502 UFUG1503 UFUG1504'+(y===2023?'':' UFUG1303 UFUG1402 UFUG1403')),breadth:y<2025?words('UFUG1701 UFUG1801 UFUG1811'):['UFUG2602'],discrete:words('UFUG2106 DSAA2088'),stats:['UFUG2104'],cpp:['UFUG2601'],intro:words('DSAA1001 AIAA2205'),ml:words('DSAA2011 AIAA3111')});
-  const program = y => [...new Set([...Object.values(group(y)).flat(),...required,...choices])];
-  const role = (code,y)=>required.includes(code)||['intro','ml'].some(k=>group(y)[k].includes(code))?'required':Object.values(group(y)).flat().includes(code)?'fundamental':areas.find(k=>selective[k].includes(code))||((db[code]?.common||code.startsWith('CC'))?'core':'free');
+  const group = ai ? ai.group : y=>({calc1:words('UFUG1102 UFUG1105'),calc2:words('UFUG1103 UFUG1106'),cs:y===2023?['UFUG1601']:words('UFUG1601 UFUG1603'),algebra:y===2023?['UFUG2103']:words('UFUG2103 UFUG2102'),science:words('UFUG1301 UFUG1302 UFUG1401 UFUG1501 UFUG1502 UFUG1503 UFUG1504'+(y===2023?'':' UFUG1303 UFUG1402 UFUG1403')),breadth:y<2025?words('UFUG1701 UFUG1801 UFUG1811'):['UFUG2602'],discrete:words('UFUG2106 DSAA2088'),stats:['UFUG2104'],cpp:['UFUG2601'],intro:words('DSAA1001 AIAA2205'),ml:words('DSAA2011 AIAA3111')});
+  const program = y => [...new Set([...Object.values(group(y)).flat(),...required,...choicesFor(y)])];
+  const role = (code,y)=>required.includes(code)||(!ai&&['intro','ml'].some(k=>group(y)[k].includes(code)))?'required':Object.values(group(y)).flat().includes(code)?'fundamental':areas.find(k=>electivesFor(y)[k].includes(code))||((db[code]?.common||code.startsWith('CC'))?'core':'free');
   const fits = (s,code)=>{
     const v=db[code];if(!v||v.status==='historical')return false;
     if(s.startsWith('FE'))return true;
@@ -1401,7 +1407,7 @@ window.TERMS = {
     return !s||area.includes('('+slots[s]+')');
   };
   // The DSBD curriculum specifies four credits for this variable-credit offering.
-  const units = c=>c==='DSAA4019'?4:db[c]?.credits??0;
+  const units = c=>!ai&&c==='DSAA4019'?4:db[c]?.credits??0;
   const part = c=>split[c]||[isSlot(c)?3:units(c)];
   for (const [code,item] of Object.entries(db)) {
     if(code==='DSAA3051'||/natural language processing/i.test(item.name))item.tags.push('nlp');
@@ -1480,7 +1486,7 @@ window.TERMS = {
       if(c==='DSAA2042'&&i%3!==2&&offer(c,y,i)==='unseen')warn(c,'No section indicated for DSAA 2042');
       for(const msg of coreChecks(c,i,plan))warn(c,msg);
       if(split[c]&&i%3!==0)warn(c,'Fall start · two terms');
-      if(['DLED4020','DSAA4591'].includes(c)&&i!==9)warn(c,'Final year · Fall');
+      if(['DLED4020',ai?'AIAA4490':'DSAA4591'].includes(c)&&i!==9)warn(c,'Final year · Fall');
       if(['CCH','UCUG1001'].includes(c)&&i!==0)warn(c,'Year 1 · Fall');
       if(i%3===2){
         if(!state.summer)warn(c,'Summer off');
@@ -1498,9 +1504,10 @@ window.TERMS = {
   }
   function audit(s){
     const used=Object.keys(s.plan).filter(c=>s.plan[c]>=0),usedFor=new Set(),g=group(s.y),missing=[];
+    const choices=choicesFor(s.y);
     let f=0,r=0;
     for(const [k,opts] of Object.entries(g)){
-      const n=k==='science'?2:1,found=used.filter(c=>opts.includes(c)&&!s.slots[c]).sort((a,b)=>Number(choices.includes(a))-Number(choices.includes(b))).slice(0,n);
+      const n=!ai&&k==='science'?2:1,found=opts.filter(c=>used.includes(c)&&!s.slots[c]).sort((a,b)=>Number(choices.includes(a))-Number(choices.includes(b))).slice(0,n);
       if(found.length<n)missing.push(opts.join(' / '));
       for(const code of found){usedFor.add(code);if(['intro','ml'].includes(k))r+=db[code].credits;else f+=db[code].credits;}
     }
@@ -1520,7 +1527,7 @@ window.TERMS = {
       return {i,impact,excess,availability,score:impact.length*200+(excess?100:0)+penalty+(s.target===c?i*3:loads[i]-(i%3===2?-11:0))+i*.08};
     }).sort((a,b)=>a.score-b.score);
   }
-  window.Degree={units,rule,coreChecks,supportedPrerequisite,deptURL,announced,syllabus4012,summerSource,summerExcluded,summerPool,summerOK,summerFor,db,selective,choices,slots,group,areas,required,split,docs,isSlot,program,role,fits,part,term,pre,offer,load,check,audit,tags,yearTerms,cap,rankMoves};
+  window.Degree={id:ai?'AI':'DSA',limits,sampleTarget,fundamentalGoal,electivesFor,choicesFor,units,rule,coreChecks,supportedPrerequisite,deptURL,announced,syllabus4012,summerSource,summerExcluded,summerPool,summerOK,summerFor,db,selective,choices,slots,group,areas,required,split,docs,isSlot,program,role,fits,part,term,pre,offer,load,check,audit,tags,yearTerms,cap,rankMoves};
 })();
 
 </script>
@@ -1529,10 +1536,11 @@ window.TERMS = {
 (() => {
   'use strict';
   const D=window.Degree;
-  const {db,slots,group,choices,required,pre,part,term,offer,cap,check,load,yearTerms,isSlot}=D;
-  const preferred='DSAA3071 DSAA3051 DSAA3032 DSAA3041 DSAA4032 DSAA3053 DSAA3074 DSAA4086 DSAA4040 DSAA1085 DSAA4011 DSAA3073 AIAA2290'.split(' ');
+  const ai=window.AI_PROGRAM;
+  const {db,slots,group,required,pre,part,term,offer,cap,check,load,yearTerms,isSlot}=D;
+  const preferred=ai ? ai.preferred : 'DSAA3071 DSAA3051 DSAA3032 DSAA3041 DSAA4032 DSAA3053 DSAA3074 DSAA4086 DSAA4040 DSAA1085 DSAA4011 DSAA3073 AIAA2290'.split(' ');
   const names={CCH:0,CCE1:0,CCE2:1,CCA:1,CCU:3,CCT:4,CCS1:6,CCS2:7,CCC:9,CCB:10,FE1:7,FE2:10};
-  const defaultTerms={UFUG1102:0,UFUG1105:0,UFUG1601:0,UFUG1603:0,UFUG1103:1,UFUG1106:1,UFUG1501:0,UFUG1503:0,UFUG1502:1,UFUG1504:1,UFUG2106:1,UFUG2601:1,UFUG2602:1,UFUG2103:3,UFUG2102:3,UFUG2104:3,UFUG1811:3,DSAA1001:0,DSAA2011:1,DSAA2012:3,DSAA2043:3,DSAA2031:4,DSAA2044:6,DLED3020:6,DLED4020:9,DSAA4591:9,DSAA2088:6,AIAA2205:3,AIAA3111:3};
+  const defaultTerms={UFUG1102:0,UFUG1105:0,UFUG1601:0,UFUG1603:0,UFUG1103:1,UFUG1106:1,UFUG1501:0,UFUG1503:0,UFUG1502:1,UFUG1504:1,UFUG2106:1,UFUG2601:1,UFUG2602:1,UFUG2103:3,UFUG2102:3,UFUG2104:3,UFUG1811:3,DSAA1001:0,DSAA2011:1,DSAA2012:3,DSAA2043:3,DSAA2031:4,DSAA2044:6,DLED3020:6,DLED4020:9,DSAA4591:9,DSAA2088:6,AIAA2205:3,AIAA3111:3,...ai?.defaultTerms};
   // Keep calculus, algebra, statistics and introductory programming near the start of the degree.
   // These are soft preferences. The PCC prerequisites remain the basis for eligibility.
   const foundations=new Set('UFUG1102 UFUG1103 UFUG1105 UFUG1106 UFUG1601 UFUG1603 UFUG2102 UFUG2103 UFUG2104'.split(' '));
@@ -1541,7 +1549,7 @@ window.TERMS = {
     return recommend(s);
   }
   function build(s,repair){
-    const hard=s.difficulty==='hard', g=group(s.y), allowed=new Set(D.program(s.y));
+    const choices=D.choicesFor(s.y),hard=s.difficulty==='hard', g=group(s.y), allowed=new Set(D.program(s.y));
     // A selected English prerequisite can replace the unpinned default in its own slot.
     for(const [key,id] of [['UCUG1052-0','CCE1'],['DLED3020-0','CCE2']]){
       const choice=s.or[key], current=Object.keys(s.slots).find(c=>s.slots[c]===id);
@@ -1554,12 +1562,14 @@ window.TERMS = {
     const owners=Object.keys(s.or).map(key=>key.split('-')[0]).filter(c=>Object.hasOwn(s.plan,c));
     const mandatory=new Set([...s.done,...s.pinned,...Object.keys(s.slots),...owners,...Object.values(s.or),s.target].filter(c=>db[c]||isSlot(c)));
     // An earlier semester can require regular CS even when another edition accepts Honors.
-    const pick=(k,def)=>g[k].find(c=>mandatory.has(c)&&!s.slots[c])||(!s.slots[def]?def:g[k].find(c=>!s.slots[c])||def);
-    const base=new Set([...required,pick('calc1',hard||mandatory.has('UFUG1106')?'UFUG1105':'UFUG1102'),pick('calc2',hard?'UFUG1106':'UFUG1103'),pick('cs',hard&&s.y>=2026?'UFUG1603':'UFUG1601'),pick('cpp','UFUG2601'),pick('stats','UFUG2104'),pick('breadth',s.y>=2025?'UFUG2602':'UFUG1811'),pick('algebra','UFUG2103'),pick('discrete',hard?'DSAA2088':'UFUG2106'),pick('intro',hard?'DSAA1001':'AIAA2205'),pick('ml',hard?'DSAA2011':'AIAA3111')]);
-    const sciences=g.science.filter(c=>mandatory.has(c)&&!s.slots[c]);
-    for(const c of [...sciences,...(hard?['UFUG1503','UFUG1504']:['UFUG1501','UFUG1502']),'UFUG1401','UFUG1301']){
-      if([...base].filter(k=>g.science.includes(k)).length>=2) break;
-      if(!s.slots[c]&&![...base].some(k=>db[k]?.exclusion?.replaceAll(' ','').includes(c)||db[c]?.exclusion?.replaceAll(' ','').includes(k)))base.add(c);
+    const pick=(k,def)=>g[k].find(c=>mandatory.has(c)&&!s.slots[c])||(g[k].includes(def)&&!s.slots[def]?def:g[k].find(c=>!s.slots[c])||def);
+    const base=new Set(ai ? ai.selectBase(pick,hard,s.y,mandatory) : [...required,pick('calc1',hard||mandatory.has('UFUG1106')?'UFUG1105':'UFUG1102'),pick('calc2',hard?'UFUG1106':'UFUG1103'),pick('cs',hard&&s.y>=2026?'UFUG1603':'UFUG1601'),pick('cpp','UFUG2601'),pick('stats','UFUG2104'),pick('breadth',s.y>=2025?'UFUG2602':'UFUG1811'),pick('algebra','UFUG2103'),pick('discrete',hard?'DSAA2088':'UFUG2106'),pick('intro',hard?'DSAA1001':'AIAA2205'),pick('ml',hard?'DSAA2011':'AIAA3111')]);
+    if(!ai){
+      const sciences=g.science.filter(c=>mandatory.has(c)&&!s.slots[c]);
+      for(const c of [...sciences,...(hard?['UFUG1503','UFUG1504']:['UFUG1501','UFUG1502']),'UFUG1401','UFUG1301']){
+        if([...base].filter(k=>g.science.includes(k)).length>=2) break;
+        if(!s.slots[c]&&![...base].some(k=>db[k]?.exclusion?.replaceAll(' ','').includes(c)||db[c]?.exclusion?.replaceAll(' ','').includes(k)))base.add(c);
+      }
     }
     if(base.has('UFUG1102')&&base.has('UFUG1106')&&!mandatory.has('UFUG1106')){base.delete('UFUG1106');base.add('UFUG1103')}
     const selected=repair?new Set(Object.keys(s.plan)):new Set([...base,...mandatory]);
@@ -1572,6 +1582,7 @@ window.TERMS = {
         const pair=Object.values(g).find(options=>options.length===2&&options.includes(choice))
           || [['UFUG1501','UFUG1503'],['UFUG1502','UFUG1504']].find(options=>options.includes(choice));
         if(!pair||s.slots[choice])continue;
+        if(ai&&pair.includes('UFUG2602')&&choice==='UFUG2601'&&selected.has('DSAA2043')&&!pre('DSAA2043',s.y,s.plan.DSAA2043)[0]?.includes('UFUG2601')){selected.add(choice);continue}
         const other=pair.find(c=>c!==choice);
         if(!mandatory.has(other))selected.delete(other);
         selected.add(choice);
@@ -1582,9 +1593,9 @@ window.TERMS = {
     function fillElectives(){
       const interests=s.interests.map(t=>String(t).toLowerCase()),goal=D.tags[s.goal]||[];
       const rate=c=>{
-        const features=[...db[c].tags,...D.areas.filter(k=>D.selective[k].includes(c))];
+        const features=[...db[c].tags,...D.areas.filter(k=>D.electivesFor(s.y)[k].includes(c))];
         const index=preferred.indexOf(c),regular=db[c].terms.some(t=>!t.endsWith('U'));
-        return (index<0?0:30-index)+interests.filter(t=>features.includes(t)).length*55+goal.filter(t=>features.includes(t)).length*22+(regular?8:s.summer&&db[c].terms.length?10:-17)+(hard&&c.startsWith('DSAA')?5:0);
+        return (index<0?0:30-index)+interests.filter(t=>features.includes(t)).length*55+goal.filter(t=>features.includes(t)).length*22+(regular?8:s.summer&&db[c].terms.length?10:-17)+(hard&&c.startsWith('DSAA')?5:0)+(ai&&!regular&&!db[c].terms.length?-75:0);
       };
       const count=()=>D.audit({...s,plan:Object.fromEntries([...selected].map(c=>[c,0]))}).electives.length;
       alternatives=choices.filter(c=>allowed.has(c)&&!selected.has(c)&&!Object.values(g).some(a=>a.includes(c))).sort((a,b)=>rate(b)-rate(a));
@@ -1602,7 +1613,10 @@ window.TERMS = {
       if(visiting.has(c)||deps[c])return;
       visiting.add(c);selected.add(c);deps[c]=[];
       if(s.done.includes(c)){visiting.delete(c);return}
-      const at=c==='DSAA2043'&&s.y<=2024&&!s.done.includes(c)?3:Math.min(10,Math.max(0,s.plan[c]??defaultTerms[c]??9));
+      // Older intakes can use the earlier DSAA 2043 edition only when the
+      // course is free to move. A fixed Spring 2026 section needs UFUG 2602.
+      const flexibleLegacy=c==='DSAA2043'&&s.y<=2024&&!(s.plan[c]>=0&&(repair||s.pinned.includes(c)));
+      const at=flexibleLegacy?3:s.plan[c]>=0?s.plan[c]:defaultTerms[c]??9;
       const requirements=pre(c,s.y,at);
       requirements.forEach((options,k)=>{
         const force=s.or[c+'-'+k];
@@ -1613,7 +1627,7 @@ window.TERMS = {
           return (p===force?5000:0)+(s.done.includes(p)?2000:0)+(selected.has(p)?50:0)+(hard===p.startsWith('DSAA')?2:0)-(asap?(earliest[p]??2)*60:0);
         }
         const p=opts.sort((a,b)=>value(b)-value(a))[0];
-        if(!selected.has(p)&&!repair&&!s.slots[p]){
+        if(!selected.has(p)&&!repair&&!s.slots[p]&&!(ai&&p==='UFUG2602'&&s.y<2025&&selected.has('UFUG2601'))){
           const same=Object.values(g).find(list=>list.includes(p)&&list.length===2);
           const other=same?.find(q=>q!==p&&selected.has(q)&&!mandatory.has(q)&&!deps[q]&&!Object.values(deps).flat().includes(q));
           if(other){selected.delete(other);base.delete(other);base.add(p)}
@@ -1628,7 +1642,7 @@ window.TERMS = {
     }
     if(s.target)expand(s.target,true);
     for(const c of selected)expand(c);
-    if(selected.has('DSAA2043')&&!selected.has('UFUG2602')&&s.y>=2025){selected.add('UFUG2602');expand('UFUG2602');deps.DSAA2043=['UFUG2602'];}
+    if(!ai&&selected.has('DSAA2043')&&!selected.has('UFUG2602')&&s.y>=2025){selected.add('UFUG2602');expand('UFUG2602');deps.DSAA2043=['UFUG2602'];}
     if(!repair)fillElectives();
     return {selected,urgent,deps,alternatives};
   }
@@ -1651,7 +1665,7 @@ window.TERMS = {
       candidate[c]=terms.filter(i=>{
         if(c==='DSAA2042'&&offer(c,s.y,i)!=='announced')return false;
         if(c==='DSAA4012'&&i%3!==2)return false;
-        if(['DSAA4591','DLED4020'].includes(c))return i===9;
+        if([ai?'AIAA4490':'DSAA4591','DLED4020'].includes(c))return i===9;
         if(slot==='CCH'||c==='UCUG1001')return i===0;
         if(slot==='CCE1'||slot==='CCE2')return i===names[slot];
         if(i===0&&(['CCA','CCU','CCS1','CCS2'].includes(slot)||db[c]?.commonArea?.includes('Broadening')))return false;
@@ -1752,6 +1766,7 @@ window.TERMS = {
       const i=s.plan[s.target];
       notes.push(s.target+(i>=0?' → '+when(i):t(' · No supported placement',' · 暂无合适学期'))+t(' · ≤18 cr',' · 常规学期上限 18 学分'));
     }
+    if(wait.includes('AIAA4313')&&!s.summer)notes.push(t('AIAA 4313 has only summer offerings on record. Enable summer to try scheduling it.','AIAA 4313 仅有暑期开课记录。启用暑期后可重新推荐。'));
     if(wait.includes('DSAA2042'))notes.push(t('DSAA 2042 needs UFUG 2601 before Spring 2027 and room in that term. It is excluded from summer projections.','DSAA 2042 需在 2027 年春季前修完 UFUG 2601，并预留当学期学分。暑期预测不含此课。'));
     if(wait.includes('DSAA4012'))notes.push(s.summer?
       t('DSAA 4012 needs both DSAA 2031 and DSAA 2042 before an available summer. Check the placement of both prerequisites.','DSAA 4012 需要在可用的暑期前修完 DSAA 2031 和 DSAA 2042，请核对两门先修课的安排。'):
@@ -2348,6 +2363,8 @@ window.TERMS = {
 /* Saved plans use independent state graphs. Only preferences span intakes. */
 (() => {
   'use strict';
+  const program=window.Degree?.id||'DSA';
+  const identity=program==='AI'?{program}:{};
   const makeId = () => globalThis.crypto?.randomUUID?.() || `p-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const sorted = xs => [...xs].sort();
   function signature(s) {
@@ -2366,7 +2383,7 @@ window.TERMS = {
   }
   function create(name, state) {
     const p=entry(name,state);
-    return {version:4,y:state.y,activeId:p.id,compareIds:[p.id],mode:'board',plans:[p]};
+    return {...identity,version:4,y:state.y,activeId:p.id,compareIds:[p.id],mode:'board',plans:[p]};
   }
   function activate(book,id) {
     if(!book.plans.some(p=>p.id===id))throw Error('unknown plan');
@@ -2390,6 +2407,8 @@ window.TERMS = {
   }
   function parse(data,validate,legacyName) {
     if(!data || typeof data!=='object')throw Error('format');
+    // Untagged version 3 and 4 files were created by the original DSA planner.
+    if((data.program??'DSA')!==program)throw Error('wrong program');
     if(data.version!==4){
       if(data.version!=null && data.version!==3)throw Error('unsupported version');
       return create(legacyName,validate(data.state||data));
@@ -2407,9 +2426,10 @@ window.TERMS = {
     const {activeId,compareIds,mode,y}=data;
     if(!ids.has(activeId)||!compareIds.includes(activeId)||compareIds.length>3||new Set(compareIds).size!==compareIds.length||compareIds.some(id=>!ids.has(id)))throw Error('selection');
     if(!['board','compare','diff'].includes(mode)||(mode!=='board'&&compareIds.length<2))throw Error('view');
-    return {version:4,y,activeId,compareIds:[...compareIds],mode,plans};
+    return {...identity,version:4,y,activeId,compareIds:[...compareIds],mode,plans};
   }
   function merge(book,incoming) {
+    if((book.program??'DSA')!==(incoming.program??'DSA'))throw Error('wrong program');
     if(book.y!==incoming.y)throw Error('wrong intake');
     const map=new Map(incoming.plans.map(p=>{const added=add(book,p.name,p.state,p.applied);added.explanation=p.explanation;return [p.id,added.id]}));
     book.activeId=map.get(incoming.activeId);
@@ -2451,9 +2471,12 @@ window.TERMS = {
     const input = structuredClone({...source, ...options});
     const keep = new Set([...source.pinned, ...source.done, ...Object.values(source.or), source.target]);
     const owners = Object.keys(source.or).map(key => key.split('-')[0]).filter(c => Object.hasOwn(source.plan,c));
-    for (const c of [...owners, ...preferred]) {
+    // The solver already retains OR owners. Keep their term so it can read
+    // the right prerequisite edition without pinning their placement.
+    for (const c of owners) keep.add(c);
+    for (const c of preferred) {
       if (keep.has(c) || input.slots[c]) continue;
-      if (!owners.includes(c) && Object.values(D.group(input.y)).some(g => g.includes(c) && g.some(k => keep.has(k)))) continue;
+      if (Object.values(D.group(input.y)).some(g => g.includes(c) && g.some(k => keep.has(k)))) continue;
       keep.add(c);
       input.pinned.push(c);
       input.plan[c] = -1;
@@ -2564,13 +2587,13 @@ window.TERMS = {
       return best;
     }
     const balanced = alternative({difficulty:'medium', spread:true, goal:'explore'},
-      [['AIAA2290','DSAA4040'], ['AIAA2290'], ['DSAA4040'], []], true);
+      window.AI_PROGRAM ? [['AIAA4435','AIAA4641'],['AIAA4432'],['AIAA3072'],[]] : [['AIAA2290','DSAA4040'], ['AIAA2290'], ['DSAA4040'], []], true);
     const foundation = [];
     if (programming === 'new') foundation.push('UFUG1601');
     if (programming === 'advanced' && source.y >= 2026) foundation.push('UFUG1603');
     const challenge = alternative({difficulty:math === 'new' ? 'medium' : 'hard', spread:true,
       goal:math === 'new' ? 'industry' : programming === 'advanced' ? 'masters' : 'research'},
-      [[...foundation, math === 'advanced' ? 'DSAA3073' : 'DSAA4011'], [...foundation, 'DSAA4040'], [...foundation,'UFUG2106','DSAA4011'], foundation, []]);
+      window.AI_PROGRAM ? [[...foundation,'AIAA3072','AIAA4432'],[...foundation,'AIAA4711'],[...foundation,'AIAA4435'],foundation,[]] : [[...foundation, math === 'advanced' ? 'DSAA3073' : 'DSAA4011'], [...foundation, 'DSAA4040'], [...foundation,'UFUG2106','DSAA4011'], foundation, []]);
     const [en,zh] = goals[source.goal] || goals.explore;
     const load = D.load(goal.plan)[exchange];
     const exchangeTerm = D.yearTerms(goal.summer).includes(exchange);
@@ -2594,6 +2617,9 @@ window.TERMS = {
 /* Offline, synchronous exports for the plans selected by the caller. */
 (() => {
   'use strict';
+  const ai = Boolean(window.AI_PROGRAM), program = ai ? 'AI' : 'DSA';
+  const brand = `${program} Pathway`;
+  const filename = (format, payload) => `${program.toLowerCase()}-pathway-${payload.y}.${format}`;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
     ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const sum = values => values.reduce((a,b) => a+b, 0);
@@ -2618,12 +2644,14 @@ window.TERMS = {
       conflicts:t('Conflicts','冲突'), over:t('Over limit','超出上限'), rules:t('Prerequisites','先修要求'),
       choice:t('Selected prerequisite','已选先修课'), missing:t('Missing requirements','尚缺要求'),
       schedule:t('Semester schedule','学期安排'),
-      details:t('Course details','课程详情'), elective:t('Major selective','专业选修'),
+      details:t('Course details','课程详情'), elective:t(ai ? 'Major elective' : 'Major selective','专业选修'),
       note:t('Semester loads include reserved slots. Degree credits exclude open slots and waiting courses.',
         '学期学分包含预留学分。计入学分不含待选位和待选区课程。'),
       caution:t('Future offerings are highly volatile. Verify sections and requirements before registration.',
         '未来开课情况极不稳定，请在选课前核实开课信息和修读要求。'),
-      summer:t('Summer projections use the 2026 baseline, excluding DSAA 2042 and DSAA 3073.',
+      summer:ai ? t('Summer projections use June–August 2026 records, excluding DSAA 2042 and DSAA 3073.',
+        '夏季预测参考 2026 年 6 至 8 月的记录，排除 DSAA 2042 和 DSAA 3073。') :
+        t('Summer projections use the 2026 baseline, excluding DSAA 2042 and DSAA 3073.',
         '夏季预测参考 2026 年记录，排除 DSAA 2042 和 DSAA 3073。')
     };
     const categories = {
@@ -2653,6 +2681,7 @@ window.TERMS = {
     }
     const plans = payload.plans.map(({name, id, state:s}, index) => {
       const audit = D.audit(s), loads = D.load(s.plan), problems = D.check(s);
+      const selective = D.electivesFor?.(s.y) ?? D.selective;
       const terms = D.yearTerms(true).filter(i => i%3 !== 2 || s.summer || loads[i] || Object.values(s.plan).includes(i));
       const over = terms.filter(i => loads[i] > D.cap(s,i));
       const courses = new Map(), rows = [];
@@ -2660,7 +2689,7 @@ window.TERMS = {
         const waiting = start < 0, wildcard = D.isSlot(code), done = s.done.includes(code);
         const slot = wildcard ? code : s.slots[code] || '';
         const area = slot ? (slot.startsWith('FE') ? 'free' : 'core') :
-          (audit.electives.includes(code) && D.areas.find(a => D.selective[a].includes(code))) || D.role(code,s.y);
+          (audit.electives.includes(code) && D.areas.find(a => selective[a].includes(code))) || D.role(code,s.y);
         const category = D.areas.includes(area) ? join([text.elective,categories[area]]) : categories[area];
         const flags = (problems[code] || []).map(msg => zh ? messages[msg] || msg : msg);
         const status = join([waiting ? text.waiting : done ? text.completed : wildcard ? evidence.open : text.planned,
@@ -2723,6 +2752,7 @@ window.TERMS = {
       const semester = p.schedule.find(item=>item.i===r.i);
       rows.push([p.name,p.id,p.y,...detail(r),semester?.load,semester?.cap]);
     }
+    if (ai) rows.forEach((row,i) => row.push(i ? brand : t('Program','专业')));
     return '\ufeff' + rows.map(row=>row.map(field).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -2776,7 +2806,7 @@ window.TERMS = {
     return `<!doctype html><html lang="${payload.lang==='zh'?'zh-CN':'en'}" data-theme="${e(payload.theme)}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>DSA Pathway · ${x.title} · ${e(payload.y)}</title>
+<title>${brand} · ${x.title} · ${e(payload.y)}</title>
 <style>
 :root{${palette(payload.theme)}}*{box-sizing:border-box}body{margin:0;background:var(--night);color:var(--ink);font:15px/1.55 system-ui,'PingFang SC','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 main{max-width:1150px;margin:auto;padding:clamp(16px,4vw,52px)}header{border-block:1px solid var(--line);padding-top:24px;overflow:hidden}.art svg{width:100%;height:auto;display:block}.art{margin-top:20px}
@@ -2787,7 +2817,7 @@ article,section{margin-top:3em}article{border-top:2px solid var(--gold);padding-
 .scroll{overflow:auto;border:1px solid var(--line);border-radius:9px}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:575px;background:var(--panel);font-size:.925em}th,td{padding:11px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}tr:last-child>*{border-bottom:0}thead,.band{background:var(--raised)}thead th{border-bottom:2px solid var(--gold);color:var(--cream)}.band>*{color:var(--gold);font-weight:700;padding-block:8px}.band td{text-align:right}.schedule th:first-child{width:18%}.schedule thead th:nth-child(2){width:39%}.schedule thead th:nth-child(3){width:11%}.matrix th:first-child{width:22%}.matrix td{border-left:1px solid var(--line)}.matrix small{font-weight:400}.codes{margin-top:4px;color:var(--muted)}.codes span{display:inline-block}.change{color:var(--gold);text-decoration:underline;text-underline-offset:2px}.num{font-weight:700}
 @media(max-width:625px){body{font-size:14px}th,td{padding:9px 7px}table.schedule{min-width:0}.schedule thead th:first-child{width:22%}.schedule thead th:nth-child(2){width:34%}.schedule thead th:nth-child(3){width:13%}dl{grid-template-columns:repeat(2,1fr)}}
 @page{size:A4;margin:13mm}@media print{:root{--ink:#162936;--cream:#102336;--mint:#035950;--gold:#71441b;--muted:#455565;--line:#b8c4cd;--night:white;--panel:white;--raised:#eef2f5;--danger:#922619}body{font-size:10pt}main{padding:0}nav,.art{display:none}article,section{margin-top:1em}article{break-before:page}header+p+article{break-before:auto}table{min-width:0}th,td{padding:5pt}.scroll{overflow:visible;border:none}tr,dl{break-inside:avoid}h2,h3,.band,.eyebrow{break-after:avoid}dl{grid-template-columns:repeat(6,1fr)}dl div{padding:6pt}h1{font-size:24pt}h2{font-size:19pt}h3{font-size:14pt}thead{display:table-header-group}}
-</style></head><body><main><header><div class="eyebrow">HKUST(GZ) · DSA Pathway</div><h1>${x.title}</h1>
+</style></head><body><main><header><div class="eyebrow">HKUST(GZ) · ${brand}</div><h1>${x.title}</h1>
 <p>${x.intake} ${e(payload.y)} &ensp;·&ensp; ${x.exported} ${e(payload.exportedAt)}</p>${panorama?`<div class="art" aria-hidden="true">${panorama}</div>`:''}</header>
 <p>${e(notice)}</p>${plans.length>1?`<nav>${plans.map(p=>`<a href="#plan-${p.index}">${planName(p)}</a>`).join('')}</nav>`:''}
 ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
@@ -2829,7 +2859,7 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
   const xml = value => escape(String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'')).replace(/\r/g,'&#13;');
   const clip = (str,n) => str.slice(0,n).replace(/[\ud800-\udbff]$/,'');
   function uniqueName(value,used) {
-    const base = value.replace(/[\x00-\x1f\ufffe\uffff\\/:*?\[\]]/g,' ').replace(/^[\s']+|[\s']+$/g,'') || 'DSA';
+    const base = value.replace(/[\x00-\x1f\ufffe\uffff\\/:*?\[\]]/g,' ').replace(/^[\s']+|[\s']+$/g,'') || program;
     for (let i=1;;i++) {
       const suffix = i===1 ? '' : ` (${i})`;
       const name = clip(base,31-suffix.length).replace(/[\s']+$/g,'')+suffix;
@@ -2881,9 +2911,9 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
   function workbook({payload,text:x,plans,changes,describe,courseName,termIds,term,metrics,headers,detail,notice}) {
     const sheets = [], used = new Set(['HISTORY']);
     const add = (name,content) => sheets.push({name:uniqueName(name,used),content});
-    const meta = join([`${x.intake} ${payload.y}`, `${x.exported} ${payload.exportedAt}`]);
+    const meta = join([ai ? brand : '', `${x.intake} ${payload.y}`, `${x.exported} ${payload.exportedAt}`]);
     const summary = worksheet([24,42,...plans.map(()=>36)],3,2);
-    summary.banner(`DSA Pathway  /  ${x.differences}`);
+    summary.banner(`${brand}  /  ${x.differences}`);
     summary.banner(meta,7,22);
     const names = plans.map(p=>`${p.index+1} · ${p.name}`);
     summary.row([x.plan,x.status,...names],2,40);
@@ -2914,14 +2944,19 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
       add(p.name,sheet.finish(true));
     }
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
-    const relationships = entries => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${entries.map(([type,target],i)=>`<Relationship Id="rId${i+1}" Type="${rel}/${type}" Target="${target}"/>`).join('')}</Relationships>`;
+    const packageRel = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const relationships = entries => `<Relationships xmlns="${packageRel}">${entries.map(([type,target,base=rel],i)=>`<Relationship Id="rId${i+1}" Type="${base}/${type}" Target="${target}"/>`).join('')}</Relationships>`;
+    const rootRels = [['officeDocument','xl/workbook.xml']];
+    const coreType = ai ? '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' : '';
+    if (ai) rootRels.push(['metadata/core-properties','docProps/core.xml',packageRel]);
     const files = {
-      '[Content_Types].xml':`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${mime}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${mime}styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${mime}worksheet+xml"/>`).join('')}</Types>`,
-      '_rels/.rels':relationships([['officeDocument','xl/workbook.xml']]),
+      '[Content_Types].xml':`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${coreType}<Override PartName="/xl/workbook.xml" ContentType="${mime}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${mime}styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${mime}worksheet+xml"/>`).join('')}</Types>`,
+      '_rels/.rels':relationships(rootRels),
       'xl/workbook.xml':`<workbook xmlns="${ns}" xmlns:r="${rel}"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${sheets.map(({name},i)=>`<sheet name="${xml(name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`,
       'xl/_rels/workbook.xml.rels':relationships([...sheets.map((_,i)=>['worksheet',`worksheets/sheet${i+1}.xml`]),['styles','styles.xml']]),
       'xl/styles.xml':styles()
     };
+    if (ai) files['docProps/core.xml'] = `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${brand} · ${xml(x.title)} · ${xml(payload.y)}</dc:title><dc:creator>${brand}</dc:creator></cp:coreProperties>`;
     sheets.forEach(({content},i)=>files[`xl/worksheets/sheet${i+1}.xml`]=content);
     return zip(files);
   }
@@ -2935,7 +2970,7 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
       default: throw new RangeError(`Unsupported export format: ${format}`);
     }
   }
-  window.PlanExports = {make};
+  window.PlanExports = {make,filename};
 })();
 
 </script>
@@ -3452,10 +3487,10 @@ window.DemoDataZh={"duration":285.4166666666667,"chapters":[{"time":0.0,"en":"Yo
         <div class="term-browser"><div class="atlas-tabs">${[...terms,-1].map(i=>action('term',term(i),`data-term="${i}" aria-pressed="${i===termIndex}"`,i===termIndex?'active':'')).join('')}</div><div class="term-detail">${details}</div></div>${charts}<p class="gold">${t('Future summer offerings are highly volatile.','未来暑期开课情况极不稳定。')}</p>`;
     }
     function degree(){
-      const a=D.audit(s),groups=D.group(s.y);
-      const names={calc1:t('Calculus I','微积分 I'),calc2:t('Calculus II','微积分 II'),cs:t('Programming','程序设计'),algebra:t('Linear algebra','线性代数'),science:t('Science · choose two','自然科学 · 选两门'),breadth:t('Breadth','基础拓展'),discrete:t('Discrete math','离散数学'),stats:t('Statistics','统计学'),cpp:'C++',intro:t('Introduction','专业导论'),ml:t('Machine learning','机器学习'),theory:t('Theory','理论'),system:t('System','系统'),data:t('Data','数据'),ai:t('AI','人工智能'),cross:t('Cross-disciplinary','交叉学科')};
-      const branches=[[t('Fundamental','基础课'),a.f,31],[t('Major required','专业必修'),a.r,30],[t('Major selective','专业选修'),a.e,24],[t('Common Core','共同核心课'),a.core,30],[t('Free electives','自由选修'),Object.keys(s.slots).filter(c=>s.plan[c]>=0&&s.slots[c].startsWith('FE')).reduce((n,c)=>n+D.units(c),0),null]];
-      const tree=`<rect x="295" y="4" width="210" height="45" rx="8" fill="var(--gold)"/><text x="400" y="32" style="fill:var(--on-accent)" font-weight="700">DSA · ${a.total} / 120 ${t('cr','学分')}</text><path d="M400 49V76M80 76H720" stroke="var(--muted)"/>`+branches.map(([l,n,m],k)=>{
+      const a=D.audit(s),groups=D.group(s.y),ai=D.id==='AI';
+      const names={calc1:t('Calculus I','微积分 I'),calc2:t('Calculus II','微积分 II'),cs:t('Programming','程序设计'),algebra:t('Linear algebra','线性代数'),algorithms:t('Programming and algorithms','编程与算法'),science:ai?t('Science and math · choose one','理科与数学 · 选一门'):t('Science · choose two','自然科学 · 选两门'),breadth:t('Breadth','基础拓展'),discrete:t('Discrete math','离散数学'),stats:t('Statistics','统计学'),cpp:'C++',intro:t('Introduction','专业导论'),ml:t('Machine learning','机器学习'),theory:t('Theory','理论'),system:t('System','系统'),data:t('Data','数据'),ai:t('AI','人工智能'),cross:t('Cross-disciplinary','交叉学科')};
+      const branches=[[t('Fundamental','基础课'),a.f,D.fundamentalGoal(s)],[t('Major required','专业必修'),a.r,D.limits.required],[t(ai?'Major elective':'Major selective','专业选修'),a.e,24],[t('Common Core','共同核心课'),a.core,30],[t('Free electives','自由选修'),Object.keys(s.slots).filter(c=>s.plan[c]>=0&&s.slots[c].startsWith('FE')).reduce((n,c)=>n+D.units(c),0),null]];
+      const tree=`<rect x="295" y="4" width="210" height="45" rx="8" fill="var(--gold)"/><text x="400" y="32" style="fill:var(--on-accent)" font-weight="700">${D.id} · ${a.total} / 120 ${t('cr','学分')}</text><path d="M400 49V76M80 76H720" stroke="var(--muted)"/>`+branches.map(([l,n,m],k)=>{
         const x=80+160*k;
         return `<path d="M${x} 76V100" stroke="var(--muted)"/><rect x="${x-74}" y="100" width="148" height="60" rx="7" fill="var(--card-bg)" stroke="var(--line)"/><text x="${x}" y="123">${l}</text><text x="${x}" y="145" style="fill:var(--gold)" font-weight="700">${m?`${n} / ${m}`:`${n} ${t('cr','学分')}`}</text>`;
       }).join('');
@@ -3463,9 +3498,10 @@ window.DemoDataZh={"duration":285.4166666666667,"chapters":[{"time":0.0,"en":"Yo
       const row=(title,cs)=>`<div class="branch-row"><strong>${title}</strong><div>${cs.map(c=>node(c)).join('')}</div></div>`;
       const renderGroup=k=>row(names[k]+(groups[k].length>1&&k!=='science'?t(' · choose one',' · 选一门'):''),groups[k]);
       return `<div class="chart-scroll tree">${root}</div><p>${t('Counted credits exclude empty slots. Select a course to trace its prerequisites. Each course counts once.','上图只统计已排入学期的具体课程。点击课程追溯先修关系。同一门课只计一次学分。')}</p>
-        <h3>${branches[0][0]} · 31</h3>${Object.keys(groups).filter(k=>!['intro','ml'].includes(k)).map(renderGroup).join('')}
-        <h3>${branches[1][0]} · 30</h3>${renderGroup('intro')}${renderGroup('ml')}${row(t('All required','全部必修'),D.required)}
-        <h3>${branches[2][0]} · ${a.electives.length} / 8 ${t('courses','门')} · ${a.e} / 24 ${t('credits','学分')}</h3><p>${t('Areas are for browsing. A course used above cannot count again here.','方向用于浏览。已计入基础课或专业必修的课程不能重复计入专业选修。')}</p>${D.areas.map(k=>row(names[k],D.selective[k])).join('')}
+        ${ai?`<p>${s.y<2025?t('UFUG 2601 earns four foundation credits and UFUG 2602 earns three. Choose one. DSAA 2043 requires UFUG 2602 from Spring 2026.','UFUG 2601 与 UFUG 2602 二选一，分别计 4 和 3 学分。2026 年春季起，DSAA 2043 要求先修 UFUG 2602。'):t('UFUG 2602 is required. UFUG 2601 can count as a major elective.','UFUG 2602 是基础课必修，UFUG 2601 可计入专业选修。')} ${t('Use free electives to reach 120 credits.','总学分不足 120 时，用自由选修补足。')}</p>`:''}
+        <h3>${branches[0][0]} · ${ai&&s.y<2025?'21–22':D.limits.fundamental}</h3>${Object.keys(groups).filter(k=>!['intro','ml'].includes(k)).map(renderGroup).join('')}
+        <h3>${branches[1][0]} · ${D.limits.required}</h3>${['intro','ml'].filter(k=>groups[k]).map(renderGroup).join('')}${row(t('All required','全部必修'),D.required)}
+        <h3>${branches[2][0]} · ${a.electives.length} / 8 ${t('courses','门')} · ${a.e} / 24 ${t('credits','学分')}</h3><p>${ai?t('Choose any eight courses from the list for at least 24 credits. The topic groups have no quotas.','从以下清单任选 8 门，至少 24 学分。方向只用于浏览，各方向没有单独的门数要求。'):t('Areas are for browsing. A course used above cannot count again here.','方向用于浏览。已计入基础课或专业必修的课程不能重复计入专业选修。')}</p>${D.areas.map(k=>row(names[k],D.electivesFor(s.y)[k])).join('')}
         <h3>${branches[3][0]} · 30</h3><p>${t('Ten Common Core slots and two free electives. Select open slots in the planner to search.','共同核心课设十个选课位，另有两个自由选修位。可在课表中点击待选位搜索。')}</p>
         ${row(t('Chosen courses','已选课程'),Object.keys(s.slots))}`;
     }
@@ -3475,7 +3511,7 @@ window.DemoDataZh={"duration":285.4166666666667,"chapters":[{"time":0.0,"en":"Yo
     const options=`<div class="map-options">${rules}<label><input id="everyIntake" type="checkbox" ${all?'checked':''}> ${t('Union of all intakes','合并各届课程')}</label></div>`;
     if(tab==='trace')return intro+options+`<div class="path-trail">${trail.length?action('back',t('← Back','← 上一步')):''}${action('tab',t('All courses','全部课程'), 'data-tab="graph"','text')}<select id="traceCourse" aria-label="${t('Focus course','中心课程')}">${net.codes.map(c=>`<option value="${esc(c)}" ${code===c?'selected':''}>${esc(codeLabel(c)+' · '+D.db[c].name)}</option>`).join('')}</select></div>`+window.FocusDiagram.render({state:s,code,lang,codes:net.codes,at});
     function roadmap(){
-      const target=net.codes.includes(code)?code:'DSAA2012';
+      const target=net.codes.includes(code)?code:D.sampleTarget;
       const {nodes,width,height}=route(net,s,target,picks);
       const edges=nodes.flatMap(n=>n.children.map((child,i)=>{
         const x=child.x+148,y=child.y+50, end=n.x-4,dy=14*(i-(n.children.length-1)/2),ey=n.y+50+dy;
@@ -3589,7 +3625,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
 
 </script>
   <script>
-/* DSA Pathway. Degree owns curriculum, term rules, scoring and scheduling. */
+/* Undergraduate Pathway. Degree owns curriculum, term rules, scoring and scheduling. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -3598,12 +3634,14 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     app.innerHTML = '<p class="loading">Course data unavailable. Check the local catalog and planner scripts, then reload. 课程数据暂不可用，请检查本地文件后刷新。</p>';
     return;
   }
-  const db = D.db, years = [2023, 2024, 2025, 2026], key = 'dsa-pathway.v4';
+  const db = D.db, years = [2023, 2024, 2025, 2026], key = `${D.id.toLowerCase()}-pathway.v4`;
+  const ai = window.AI_PROGRAM, prefix = ai ? 'AIAA' : 'DSAA';
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const has = (obj, k) => Object.hasOwn(obj,k);
   const known = c => has(db,c) || D.isSlot(c);
   const list = a => [...new Set(a)];
   const codes = Object.keys(db).filter(c => db[c].status === 'current');
+  const targets = y => ai ? D.program(y).filter(c=>/^(AIAA|DSAA)/.test(c)).sort() : codes.filter(c=>c.startsWith('DSAA'));
   const allTags = list(codes.flatMap(c => db[c].tags)).sort();
   const areas = ['fundamental','required',...D.areas,'core','free'];
   const areaNames = {
@@ -3619,10 +3657,10 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   const opt = (value,label,selected) => `<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
   const link = (url,text) => /^https:\/\//.test(url||'') ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)} ↗</a>` : esc(text);
   const storage = {read(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},write(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
-  const prefs = storage.read(key) || storage.read('dsa-pathway.v3') || {};
+  const prefs = storage.read(key) || (!ai && storage.read('dsa-pathway.v3')) || {};
   let lang = prefs.lang==='en'?'en':'zh', compact = !!prefs.compact, saved = true;
   const areaName = a => t(...areaNames[a]);
-  const areaFull = a => D.areas.includes(a) ? `${t('Major selective','专业选修')} · ${areaName(a)}` : areaName(a);
+  const areaFull = a => D.areas.includes(a) ? `${t(ai?'Major elective':'Major selective','专业选修')} · ${areaName(a)}` : areaName(a);
   const slotName = s => s.startsWith('FE') ? `${areaName('free')} ${s.slice(-1)}` : `${areaName('core')} · ${D.slots[s]}`;
   const name = c => D.isSlot(c) ? slotName(c) : db[c]?.name || c;
   const credits = c => D.part(c).reduce((a,b)=>a+b,0);
@@ -3647,7 +3685,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     for(const field of ['pinned','done','over','interests']) if(!Array.isArray(raw[field]))throw Error(field);
     if([...raw.done,...raw.pinned].some(c=>typeof c!=='string'||!has(raw.plan,c)) || raw.done.some(c=>D.isSlot(c)||raw.plan[c]<0))throw Error('fixed');
     if(raw.over.some(i=>!D.yearTerms(false).includes(i))||raw.interests.some(x=>![...areas,...allTags].includes(x)))throw Error('preferences');
-    if(!['medium','hard'].includes(raw.difficulty)||typeof raw.goal!=='string'||!has(goals,raw.goal)||typeof raw.summer!=='boolean'||typeof raw.spread!=='boolean'||typeof raw.target!=='string'||(raw.target&&(!raw.target.startsWith('DSAA')||!codes.includes(raw.target))))throw Error('options');
+    if(!['medium','hard'].includes(raw.difficulty)||typeof raw.goal!=='string'||!has(goals,raw.goal)||typeof raw.summer!=='boolean'||typeof raw.spread!=='boolean'||typeof raw.target!=='string'||(raw.target&&!targets(raw.y).includes(raw.target)))throw Error('options');
     const {y,plan,pinned,done,over,target,summer,spread,goal,interests,difficulty}=raw;
     const views=Array.isArray(raw.views)?list(raw.views.filter(x=>typeof x==='string'&&(areas.includes(x)||x.startsWith('#')&&allTags.includes(x.slice(1)))&&interests.includes(x.replace(/^#/,'')))):undefined;
     const notes=Array.isArray(raw.notes)?raw.notes.filter(x=>typeof x==='string'):[];
@@ -3665,7 +3703,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       // Never overwrite an unreadable backup on startup.
       if(!storage.write(`${stateKey(y)}.recovery`,stored))protectedIntakes.add(y);
     }
-    const old=storage.read(`dsa-pathway.v3.${y}`);
+    const old=!ai&&storage.read(`dsa-pathway.v3.${y}`);
     if(old){try{const v=validate(old);if(v.y===y)return B.create(defaultName(),v)}catch{}}
     return B.create(defaultName(),D.initial(y));
   }
@@ -3690,10 +3728,10 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   }
   function role(c){
     if(state.slots[c])return state.slots[c].startsWith('FE')?'free':'core';
-    if(audit.electives.includes(c))return D.areas.find(a=>D.selective[a].includes(c))||D.role(c,state.y);
+    if(audit.electives.includes(c))return D.areas.find(a=>D.electivesFor(state.y)[a].includes(c))||D.role(c,state.y);
     return D.role(c,state.y);
   }
-  const eligible = (c,a)=>D.areas.includes(a)?D.selective[a].includes(c):a==='core'?db[c].common:a==='free'?D.fits('FE1',c):D.role(c,state.y)===a;
+  const eligible = (c,a)=>D.areas.includes(a)?D.electivesFor(state.y)[a].includes(c):a==='core'?db[c].common:a==='free'?D.fits('FE1',c):D.role(c,state.y)===a;
   const slotOf = c=>D.isSlot(c)?c:state.slots[c];
   const rules = c=>D.pre(c,state.y,state.plan[c]);
   const wildcard = c=>D.isSlot(c);
@@ -3715,7 +3753,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   };
   const glyph=k=>icon(icons[k]);
   function heading(){
-    return `<header class="topbar"><div class="brand">${emblem}<div><h1>DSA <em>Pathway</em></h1><small>HKUST(GZ) <b>·</b> ${t('Undergraduate','本科选课规划')}</small></div></div>
+    return `<header class="topbar"><div class="brand">${emblem}<div><h1>${D.id} <em>Pathway</em></h1><small>HKUST(GZ) <b>·</b> ${ai?t('BEng (AI)','人工智能本科'):t('Undergraduate','本科选课规划')}</small></div></div>
       <nav>${btn('atlas',glyph('stack')+t('Course maps','课程图谱'),'map-button')}${btn('guide',glyph('book')+t('Four-year guide','四年指南'),'plain')}
       ${btn('import',glyph('import')+t('Import','导入'),'plain')}${btn('export',glyph('export')+t('Export','导出'),'plain')}
       ${btn('themes',glyph('theme')+t('Themes','主题'),'plain')}${btn('language',t('中文','English'),'plain')}
@@ -3738,7 +3776,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       ${config('intake',t('Intake','入学年'),years.map(y=>opt(y,y,state.y)).join(''))}
       ${config('goalSelect',t('Goal','目标'),Object.entries(goals).map(([g,a])=>opt(g,t(...a),state.goal)).join(''))}
       ${config('difficulty',t('Difficulty','难度'),opt('medium',t('Medium','中等'),state.difficulty)+opt('hard',t('Hard','进阶'),state.difficulty))}
-      ${config('targetCourse',t('DSAA ASAP · ≤18','尽早修读 · ≤18'),opt('',t('No target','无指定课程'),state.target)+codes.filter(c=>c.startsWith('DSAA')).map(c=>opt(c,`${format(c)} · ${name(c)}`,state.target)).join(''))}
+      ${config('targetCourse',t(ai?'ASAP · ≤18':'DSAA ASAP · ≤18','尽早修读 · ≤18'),opt('',t('No target','无指定课程'),state.target)+targets(state.y).map(c=>opt(c,`${format(c)} · ${name(c)}`,state.target)).join(''))}
       <div class="toggles">${toggle('spreadLoad',t('Spread load','均衡学分'),state.spread)}${toggle('summerToggle',t('Summer','启用暑期'),state.summer)}</div>
       ${btn('overload',t('Overload','超额修读')+` · ${state.over.length}`,'',state.target?'disabled':'')}
       ${btn('recommend',glyph('star')+t('Recommend plan','推荐方案'),'primary'+(dirty()?' pending':''),'id="recommendButton"')}</section>
@@ -3780,13 +3818,13 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     return `<aside><section class="audit" id="audit"><div class="section-title"><h3>${t('Degree plan','学分进度')}</h3>${btn('audit',t('Details','详情')+' ↗','text')}</div>
       <div class="total"><strong>${audit.total}</strong><span>/ 120 ${t('credits','学分')}</span></div>
       <p>${audit.open.length} ${t('open slots excluded','个待选位未计入')} · ${state.done.length} ${t('completed','门已修')}</p>
-      ${meter(areaName('fundamental'),audit.f,31)}${meter(areaName('required'),audit.r,30)}${meter(t('Major selective','专业选修'),audit.e,24)}<p class="selective-count">${audit.electives.length} / 8 ${t('courses','门课程')}</p>${meter(areaName('core'),audit.core,30)}
+      ${meter(areaName('fundamental'),audit.f,D.fundamentalGoal(state))}${meter(areaName('required'),audit.r,D.limits.required)}${meter(t(ai?'Major elective':'Major selective','专业选修'),audit.e,24)}<p class="selective-count">${audit.electives.length} / 8 ${t('courses','门课程')}</p>${meter(areaName('core'),audit.core,30)}
       <div class="checks">${btn('audit',issues?`⚠ ${issues} ${t('alerts','项提醒')}`:t('✓ No conflicts','✓ 暂无冲突'),issues?'text bad':'text ok')}${btn('repair',t('Repair','修复'),'small')}</div></section>
       <section class="browse" id="library"><h3>${t('Course library','课程库')}</h3>${btn('browse',searchIcon+t('Find a course','搜索课程')+'<kbd>/</kbd>','search-box')}
       <div class="section-title"><small>${t('Areas','课程类别')}</small>${state.interests.length?btn('clear',t('Clear','清空'),'text'):''}</div>
-      ${filter('fundamental')}${filter('required')}<small class="subhead">${t('Major selective','专业选修')}</small>${D.areas.map(filter).join('')}
-      ${filter('core')}${filter('free')}<small class="subhead">${t('Tags','标签')}</small><div class="chips">${['math','programming','system','nlp','ai','database','data','project'].map(tag=>tagButton(tag)).join('')}${btn('allTags','+ '+t('More','更多'),'small')}</div></section>
-      <p class="source">${link(D.docs(state.y),t('Curriculum','培养方案'))} · ${link('https://pcc.hkust-gz.edu.cn/undergraduate/program-course-catalog?tab=course-catalog',t('Catalog','课程目录'))}</p></aside>`;
+      ${filter('fundamental')}${filter('required')}<small class="subhead">${t(ai?'Major elective':'Major selective','专业选修')}</small>${D.areas.map(filter).join('')}
+      ${filter('core')}${filter('free')}<small class="subhead">${t('Tags','标签')}</small><div class="chips">${(ai?['math','programming','ml','nlp','vision','robotics','data','project']:['math','programming','system','nlp','ai','database','data','project']).map(tag=>tagButton(tag)).join('')}${btn('allTags','+ '+t('More','更多'),'small')}</div></section>
+      <p class="source">${link(D.docs(state.y),t('Curriculum','培养方案'))}${ai?' · '+link(ai.example(state.y),t('Sample plan','示例课表')):''} · ${link('https://pcc.hkust-gz.edu.cn/undergraduate/program-course-catalog?tab=course-catalog',t('Catalog','课程目录'))}</p></aside>`;
   }
   const tagButton=tag=>btn('interest','#'+esc(tag),views().includes('#'+tag)?'small active':'small',`data-value="#${esc(tag)}" aria-pressed="${views().includes('#'+tag)}"`);
   function panes(){
@@ -3800,7 +3838,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   function render(){
     document.documentElement.lang=lang==='zh'?'zh-CN':'en';
     document.documentElement.dataset.theme=theme;
-    document.title=t('DSA Pathway · HKUST(GZ)','DSA Pathway · 香港科技大学（广州）本科选课规划');
+    document.title=`${D.id} Pathway · ${t('HKUST(GZ)','香港科技大学（广州）本科选课规划')}`;
     document.querySelector('meta[name="theme-color"]').content=getComputedStyle(document.documentElement).getPropertyValue('--night').trim();
     updateStats();
     const previous=$('comparison');
@@ -3868,14 +3906,15 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   }
   function alternatives(c){
     if(slotOf(c))return codes.filter(k=>D.fits(slotOf(c),k));
-    if(audit.electives.includes(c))return D.choices;
-    return Object.values(D.group(state.y)).find(g=>g.includes(c))||(D.choices.includes(c)?D.choices:[]);
+    const choices=D.choicesFor(state.y);
+    if(audit.electives.includes(c))return choices;
+    return Object.values(D.group(state.y)).find(g=>g.includes(c))||(choices.includes(c)?choices:[]);
   }
   function prerequisites(c){
     const groups=rules(c),i=state.plan[c],v=db[c],edition=D.rule(c,state.y,i);
     const ruleLabel=i>=0?term(i):v.catalogTerm;
     const detailNote=c==='DSAA4012'?`<p class="rule-note">${t('PCC and the Summer 2027 syllabus require DSAA 2031 and DSAA 2042. The Summer 2026 syllabus names DSAA 2011 instead of DSAA 2031. Confirm the rule before enrolling.','PCC 与 2027 年暑期大纲要求先修 DSAA 2031 和 DSAA 2042。2026 年暑期大纲将 DSAA 2031 写作 DSAA 2011。选课前请核对。')} ${link(D.syllabus4012,t('Summer 2027 syllabus','2027 年暑期大纲'))}</p>`:'';
-    const creditNote=v.creditNote||(v.creditRange?t(`PCC lists ${v.creditRange.join('–')} credits. The plan uses ${credits(c)}${c==='DSAA4019'?' per the DSA curriculum':''}. Check your section.`,`PCC 列出 ${v.creditRange.join('–')} 学分。本规划按 ${credits(c)} 学分计算，请核对教学班。`):'');
+    const creditNote=v.creditNote||(v.creditRange?t(`PCC lists ${v.creditRange.join('–')} credits. The plan uses ${credits(c)}${!ai&&c==='DSAA4019'?' per the DSA curriculum':''}. Check your section.`,`PCC 列出 ${v.creditRange.join('–')} 学分。本规划按 ${credits(c)} 学分计算，请核对教学班。`):'');
     const html=groups.map((group,k)=>{
       const choice=state.or[c+'-'+k],allow=group.length>1&&has(state.plan,c)&&!state.done.includes(c);
       const choices=group.map(p=>{
@@ -3953,7 +3992,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       const match=Math.max(phrase,parts.length?parts.reduce((a,b)=>a+b)/parts.length:0)+(q===id?1000:phrase>100?80:0);
       const evidence=idx>=0?D.offer(c,state.y,idx):null;
       const fit=!(idx>=0)||(!D.coreChecks(c,idx,state.plan).length&&D.pre(c,state.y,idx).every(g=>g.some(p=>D.supportedPrerequisite(state,p,idx))));
-      const score=match+views().filter(x=>eligibleForInterest(c,x)).length*10+D.tags[state.goal].filter(x=>v.tags.includes(x)).length*4+(evidence==='listed'?30:evidence==='announced'?27:evidence==='forecast'?22:evidence==='unseen'?-12:0)+(fit?20:0)+(credits(c)===3?4:0)+(slot||!c.startsWith('DSAA')?0:6);
+      const score=match+views().filter(x=>eligibleForInterest(c,x)).length*10+D.tags[state.goal].filter(x=>v.tags.includes(x)).length*4+(evidence==='listed'?30:evidence==='announced'?27:evidence==='forecast'?22:evidence==='unseen'?-12:0)+(fit?20:0)+(credits(c)===3?4:0)+(slot||!c.startsWith(prefix)?0:6);
       result.push({c,score,evidence,fit});
     }
     return result.sort((a,b)=>b.score-a.score||a.c.localeCompare(b.c));
@@ -3977,7 +4016,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     const program=new Set(D.program(state.y)), union=new Set(years.flatMap(D.program));
     const heading=`<p class="gold">${summerText()}</p><p>${t(`The ${state.y} intake has ${D.summerFor(state.y).length} named courses in this projection. The lists below include every intake. Select a course to see its evidence and prerequisites.`,`${state.y} 级的预测列表包含 ${D.summerFor(state.y).length} 门培养方案内的课程。下列历史记录覆盖全部入学年。点击课程查看来源与先修要求。`)}</p>`;
     const history=[2026,2025].map(year=>{
-      const courses=window.TERMS[year+'U'].filter(c=>union.has(c)).sort((a,b)=>Number(b.startsWith('DSAA'))-Number(a.startsWith('DSAA'))||a.localeCompare(b));
+      const courses=window.TERMS[year+'U'].filter(c=>union.has(c)).sort((a,b)=>Number(b.startsWith(prefix))-Number(a.startsWith(prefix))||a.localeCompare(b));
       const rows=courses.map(c=>{
         const badge=!program.has(c)?t('Other intake','其他入学年'):D.summerExcluded.includes(c)?t('Excluded','已排除'):D.summerPool.has(c)?t('In projection','预测范围内'):t('History only','仅历史记录');
         return btn('historyCourse',`<b>${format(c)}</b><span>${esc(name(c))}</span><small class="${D.summerExcluded.includes(c)?'gold':''}">${badge}</small>`,'history-row',attrCode(c));
@@ -3992,7 +4031,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     const missing=audit.missing||[];
     const issueRows=Object.entries(problems).map(([c,ps])=>row(`<b>${format(c)}</b> · ${esc(name(c))}`,ps.map(problemText).map(esc).join(' · '),'bad')).join('');
     const loadRows=loads.map((n,i)=>n?row(term(i),`${n} / ${D.cap(state,i)} ${t('cr','分')}`,n>D.cap(state,i)?'bad':''):'').join('');
-    const counts=[[areaName('fundamental'),audit.f,31],[areaName('required'),audit.r,30],[t('Major selective courses','专业选修门数'),audit.electives.length,8],[t('Major selective credits','专业选修学分'),audit.e,24],[areaName('core'),audit.core,30],[t('Total credits','总学分'),audit.total,120]];
+    const counts=[[areaName('fundamental'),audit.f,D.fundamentalGoal(state)],[areaName('required'),audit.r,D.limits.required],[t(ai?'Major elective courses':'Major selective courses','专业选修门数'),audit.electives.length,8],[t(ai?'Major elective credits':'Major selective credits','专业选修学分'),audit.e,24],[areaName('core'),audit.core,30],[t('Total credits','总学分'),audit.total,120]];
     const summary=`<div class="requirement-summary">${counts.map(([label,n,min])=>row(label,`${n} / ${min}`,n<min?'gold':'ok')).join('')}</div><p>${t('Open slots reserve space in term loads. Their credits count after you choose courses.','待选位会预留学期学分，选定后才计入学分进度。')}</p>`;
     const body=`<div class="audit-summary"><strong>${audit.total}</strong><span>/ 120 ${t('credits planned','学分已规划')}</span></div>`+
       section(t('Requirements','培养要求'),summary+`<p>${missing.length?`${missing.length} ${t('requirement groups still open','个培养要求待补齐')}`:t('Each Fundamental and Major Required group has a course.','基础课和专业必修课各组均已安排。')}</p><div class="audit-list">${missing.slice(0,12).map(x=>`<span>${esc(x)}</span>`).join('')}</div>`)+
@@ -4093,15 +4132,15 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     const s=base.state, previous=storage.read(`${key}.profile.${y}`)||{};
     const field=(id,label,options)=>`<label class="edit-label">${label}<select id="${id}">${options}</select></label>`;
     const level=(id,label)=>field(id,label,[['new',t('Starting out','刚入门')],['ready',t('Comfortable','有一定基础')],['advanced',t('Advanced','基础扎实')]].map(([v,l])=>opt(v,l,previous[id]||'ready')).join(''));
-    const interestTags=list([...D.areas,'math','programming','nlp','database','ml','business',...s.interests]);
+    const interestTags=list([...D.areas,...(ai?['vision','robotics','ethics']:[]),'math','programming','nlp','database','ml','business',...s.interests]);
     modal(t('Plan my four years','定制我的大学四年'),`<p>${t('Three new plans will use the choices and commitments from','三套新方案将沿用以下方案中的选课与固定安排')} <b>${esc(base.name)}</b>${t('.','。')}</p>
       <div class="fields">${field('profileYear',t('Intake','入学年份'),years.map(v=>opt(v,v,y)).join(''))}${field('profileGoal',t('Goal','发展目标'),Object.entries(goals).map(([v,a])=>opt(v,t(...a),s.goal)).join(''))}
       ${level('math',t('Math','数学基础'))}${level('programming',t('Programming','编程基础'))}
-      ${field('profileTarget',t('DSAA ASAP · ≤18 credits','尽早修读 · 常规学期 ≤18 学分'),opt('',t('None','无指定课程'),s.target)+codes.filter(c=>c.startsWith('DSAA')).map(c=>opt(c,`${format(c)} · ${name(c)}`,s.target)).join(''))}
+      ${field('profileTarget',t(ai?'ASAP · ≤18 credits':'DSAA ASAP · ≤18 credits','尽早修读 · 常规学期 ≤18 学分'),opt('',t('None','无指定课程'),s.target)+targets(y).map(c=>opt(c,`${format(c)} · ${name(c)}`,s.target)).join(''))}
       ${field('exchange',t('Lighter term for exchange','为交换留出时间'),opt(-1,t('No preference','不指定学期'),previous.exchange??-1)+D.yearTerms(false).map(i=>opt(i,term(i,y),previous.exchange)).join(''))}</div>
       <label class="toggle"><input type="checkbox" id="profileSummer" ${s.summer?'checked':''}>${t('Allow summer courses','允许安排暑期课程')}</label><small>${summerText()}</small>
       ${section(t('Interests','兴趣方向'),`<div class="tags-choice">${interestTags.map(k=>`<label><input type="checkbox" value="${esc(k)}" name="profileTag" ${s.interests.includes(k)?'checked':''}> ${esc(areas.includes(k)?areaName(k):'#'+k)}</label>`).join('')}</div>`)}
-      ${section(t('Three strategies','三种推荐策略'),`<p>${t('Balance the workload, try Honors and DSAA alternatives, or prioritize your goal and target course. Compare all three while keeping the original.','均衡发展会分散学期负担，学术挑战优先考虑荣誉课和 DSAA 课程，目标导向会结合兴趣、发展目标和指定课程。生成后可直接对比，原方案保留。')}</p>`)}`,
+      ${section(t('Three strategies','三种推荐策略'),`<p>${ai?t('Compare a balanced workload, Honors and advanced AI electives, and a pathway tailored to your goals. Your original plan is kept.','均衡发展会分散学期负担，学术挑战会尝试荣誉课和进阶人工智能选修课，目标导向会优先考虑你的兴趣和指定课程。原方案保留。'):t('Balance the workload, try Honors and DSAA alternatives, or prioritize your goal and target course. Compare all three while keeping the original.','均衡发展会分散学期负担，学术挑战优先考虑荣誉课和 DSAA 课程，目标导向会结合兴趣、发展目标和指定课程。生成后可直接对比，原方案保留。')}</p>`)}`,
       btn('close',t('Cancel','取消'),'plain')+btn('createTrio',t('Generate & compare','生成三套方案并对比'),'primary'),'custom-form');
   }
   function generate(fromForm){
@@ -4130,12 +4169,13 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   }
   function help(view){
     const h=window.PlannerHelp.content(lang);
-    const tabs=[['help',h.typical],['advanced',h.advanced],['demo',glyph('play')+t('Video demo','视频演示')]]
+    const tabs=[['help',h.typical],['advanced',h.advanced],['demo',glyph('play')+(h.demo||t('Video demo','视频演示'))]]
       .map(([action,label])=>btn(action,label,action===view?'active':'',`aria-pressed="${action===view}"`)).join('');
     const nav=`<div class="chips">${tabs}</div>`;
     if(view==='demo'){
       if(sheet.open&&disposeDemo)return;
-      modal(h.title,nav+'<div id="demoPlayer"></div>','','guide-help demo-help');
+      const example=ai?`<p class="syllabus-notice">${t('Both videos demonstrate the shared controls using a DSA plan. Check the AI degree map for your own requirements.','两段视频都用 DSA 课表示范操作。人工智能专业的课程要求请查看本届「课程图谱 → 培养方案」。')}</p>`:'';
+      modal(h.title,nav+example+'<div id="demoPlayer"></div>','','guide-help demo-help');
       disposeDemo=window.PlannerDemo.mount($('demoPlayer'),lang);
       return;
     }
@@ -4156,7 +4196,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     const payload={...book,lang,theme,plans,exportedAt:new Date().toISOString()};
     if(plans.length===1){payload.mode='board';payload.compareIds=[book.activeId]}
     const blob=window.PlanExports.make(format,payload),url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download=`dsa-pathway-${state.y}.${format}`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    a.href=url;a.download=window.PlanExports.filename(format,payload);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     close();notify(t('Download started.','已开始下载。'));
   }
   function importState(){ $('importFile').click() }
@@ -4169,7 +4209,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       if(Themes.list.some(th=>th.id===data.theme))theme=data.theme;
       if(['zh','en'].includes(data.lang))lang=data.lang;
       switchTo(book.activeId,book.mode);notify(t('Plans imported.','方案已导入。'));
-    }catch(e){notify(t('Import failed. Check the JSON file.','导入失败，请检查 JSON 文件。'))}
+    }catch(e){notify(e.message==='wrong program'?t(`Use a ${D.id} Pathway backup for this planner.`,`请导入 ${D.id} Pathway 的备份，两个专业的方案各自保存。`):t('Import failed. Check the JSON file.','导入失败，请检查 JSON 文件。'))}
   }
   let atlas;
   function drawAtlas(){
@@ -4183,7 +4223,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   }
   function openAtlas(tab,code){
     const active=sheet.open&&sheet.classList.contains('atlas');
-    if(!active)atlas={tab,code:code||state.target||'DSAA2012',at:null,all:false,trail:[],filter:'',termIndex:0,picks:{}};
+    if(!active)atlas={tab,code:code||state.target||D.sampleTarget,at:null,all:false,trail:[],filter:'',termIndex:0,picks:{}};
     else if(code&&code!==atlas.code){atlas.trail.push(atlas.code);atlas.code=code}
     atlas.tab=tab;
     replacing='';selected='';drawAtlas();
