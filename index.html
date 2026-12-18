@@ -49,6 +49,7 @@ button.primary:hover:enabled{background:var(--gold);border-color:var(--gold);box
 .config{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}.config select{width:100%;height:35px;padding:5px 5px 5px 8px;font-size:13px;font-weight:700;text-overflow:ellipsis;background-color:var(--card-bg)}
 .config:first-child{flex:0 0 98px}.config:nth-child(2){flex:1.2 1 160px}.config:nth-child(3){flex:1 1 120px}.config:nth-child(4){flex:1.7 1 220px}
 .toggles{flex-wrap:wrap;gap:9px 18px}.toggle{display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;white-space:nowrap;font-weight:650}
+.toggles select{font-size:13px;font-weight:700;background:var(--card-bg);padding:5px 6px;min-height:30px}
 .toggle input{appearance:none;width:29px;height:17px;border-radius:20px;background:var(--muted);box-shadow:inset 0 0 0 1px var(--control-border);cursor:pointer;margin:0;position:relative}
 .toggle input::after{content:'';position:absolute;left:3px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--panel);transition:transform .18s}
 .toggle input:checked{background:var(--gold)}.toggle input:checked::after{transform:translateX(12px);background:var(--on-accent)}
@@ -1390,7 +1391,17 @@ window.TERMS = {
   const split = {[ai?'AIAA4490':'DSAA4591']:[3,3], DLED4020:[1,2], UCUG1001:[2,1], CCH:[2,1]};
   const docs = ai ? ai.docs : y=>`https://document.hkust-gz.edu.cn/office/viewer?key=${Math.min(y,2025)-743}`;
   const slots = { CCH:'HMW', CCE1:'E-Comm', CCE2:'E-Comm', CCC:'C-Comm', CCT:'CTDL', CCA:'Arts', CCU:'Humanities', CCS1:'Social Analysis', CCS2:'Broadening', CCB:'Broadening / UxOP', FE1:'Free elective', FE2:'Free elective' };
-  const isSlot = c=>Object.hasOwn(slots,c);
+  // The second DSA free elective can be planned as two independent reservations.
+  // FE2 remains a single three-credit slot on existing boards and when already filled.
+  const smallSlots = ai ? {} : {FE2A:1,FE2B:2};
+  const isSlot = c=>Object.hasOwn(slots,c)||Object.hasOwn(smallSlots,c);
+  function slotIds(s,repair=false){
+    const ids=Object.keys(slots), assigned=Object.values(s.slots);
+    if(ai||assigned.includes('FE2')||s.pinned.includes('FE2'))return ids;
+    const parts=Object.keys(smallSlots);
+    const keepParts=parts.some(id=>assigned.includes(id)||s.pinned.includes(id)||(repair&&Object.hasOwn(s.plan,id)));
+    return keepParts||(!repair&&!s.spread)?ids.filter(id=>id!=='FE2').concat(parts):ids;
+  }
   const group = ai ? ai.group : y=>({calc1:words('UFUG1102 UFUG1105'),calc2:words('UFUG1103 UFUG1106'),cs:y===2023?['UFUG1601']:words('UFUG1601 UFUG1603'),algebra:y===2023?['UFUG2103']:words('UFUG2103 UFUG2102'),science:words('UFUG1301 UFUG1302 UFUG1401 UFUG1501 UFUG1502 UFUG1503 UFUG1504'+(y===2023?'':' UFUG1303 UFUG1402 UFUG1403')),breadth:y<2025?words('UFUG1701 UFUG1801 UFUG1811'):['UFUG2602'],discrete:words('UFUG2106 DSAA2088'),stats:['UFUG2104'],cpp:['UFUG2601'],intro:words('DSAA1001 AIAA2205'),ml:words('DSAA2011 AIAA3111')});
   const program = y => [...new Set([...Object.values(group(y)).flat(),...required,...choicesFor(y)])];
   const role = (code,y)=>required.includes(code)||(!ai&&['intro','ml'].some(k=>group(y)[k].includes(code)))?'required':Object.values(group(y)).flat().includes(code)?'fundamental':areas.find(k=>electivesFor(y)[k].includes(code))||((db[code]?.common||code.startsWith('CC'))?'core':'free');
@@ -1408,7 +1419,7 @@ window.TERMS = {
   };
   // The DSBD curriculum specifies four credits for this variable-credit offering.
   const units = c=>!ai&&c==='DSAA4019'?4:db[c]?.credits??0;
-  const part = c=>split[c]||[isSlot(c)?3:units(c)];
+  const part = c=>split[c]||[isSlot(c)?smallSlots[c]??3:units(c)];
   for (const [code,item] of Object.entries(db)) {
     if(code==='DSAA3051'||/natural language processing/i.test(item.name))item.tags.push('nlp');
     if(item.tags.includes('systems'))item.tags=item.tags.map(t=>t==='systems'?'system':t);
@@ -1488,6 +1499,7 @@ window.TERMS = {
       if(split[c]&&i%3!==0)warn(c,'Fall start · two terms');
       if(['DLED4020',ai?'AIAA4490':'DSAA4591'].includes(c)&&i!==9)warn(c,'Final year · Fall');
       if(['CCH','UCUG1001'].includes(c)&&i!==0)warn(c,'Year 1 · Fall');
+      if(i===0&&isSlot(c)&&!firstTermOK(c,c))warn(c,'↑ E-Comm');
       if(i%3===2){
         if(!state.summer)warn(c,'Summer off');
         if(!summerOK(c,y,i))warn(c,'Outside the summer plan · 2026 baseline');
@@ -1519,15 +1531,46 @@ window.TERMS = {
   const tags = {explore:[],research:['theory','math'],industry:['system','data','programming'],masters:['ai','data'],startup:['cross','ai','business']};
   const yearTerms=(summer)=>Array.from({length:11},(_,i)=>i).filter(i=>summer||i%3!==2);
   const cap=(s,i)=>i%3===2?6:!s.target&&s.over.includes(i)?21:18;
+  // Advising preferences, separate from the catalog's term-specific enrollment rules.
+  function milestones(y,preparation){
+    const algebra=pre('UFUG2103',y,0).length ? 3 : 0;
+    return {
+      UFUG1102:0, UFUG1105:0, UFUG1601:0, UFUG1603:0, UFUG2103:algebra, UFUG2102:algebra,
+      UFUG1103:1, UFUG1106:1, UFUG2104:1, UFUG2602:1,
+      DSAA2043:3, AIAA2205:3, DSAA2011:4,
+      ...(ai ? {AIAA1010:1, AIAA2711:4} : {
+        DSAA1001:3, UFUG2601:preparation?.programming==='advanced'?0:3, DSAA2088:6
+      })
+    };
+  }
+  // Allow for the capstone and DLED credits in both final-year terms.
+  function loadGoal(s,i){
+    if(s.over.includes(i))return 21;
+    if(i%3===2)return 3;
+    if(s.spread)return s.summer?14:15;
+    return i<5?18:i<9?15:11;
+  }
+  function loadPenalty(s,i,n){
+    const target=loadGoal(s,i);
+    if(s.spread||s.over.includes(i)||i%3===2)return (n-target)**2;
+    // Aim for a range so a valid 17-credit term need not displace a course.
+    const outside=i<5?Math.max(0,17-n):i>=9?Math.max(0,10-n,n-12):0;
+    return (n-target)**2+outside**2*6;
+  }
+  const firstTermOK=(slot,c)=>!['CCA','CCU','CCS1','CCS2','CCB'].includes(slot)&&!db[c]?.commonArea?.includes('Broadening');
+  // Applies to automatic moves only. A student can still place and pin C++.
+  const autoTermOK=(s,c,i)=>c!=='UFUG2601'||i!==0||s.preparation?.programming==='advanced';
   function rankMoves(s,c){
-    const baseline=check(s),original=s.plan[c];
+    const baseline=check(s),original=s.plan[c],desired=milestones(s.y,s.preparation)[c];
     return yearTerms(s.summer).filter(i=>i!==original&&(i%3!==2||summerOK(c,s.y,i))).map(i=>{
       const plan={...s.plan,[c]:i},issues=check({...s,plan}),impact=Object.keys(issues).filter(k=>k===c||issues[k].some(m=>!baseline[k]?.includes(m))),loads=load(plan),availability=offer(c,s.y,i),excess=part(c).some((_,j)=>loads[i+j]>cap(s,i+j));
       const penalty={listed:0,announced:1,forecast:2,unknown:6,unseen:40,open:0}[availability];
-      return {i,impact,excess,availability,score:impact.length*200+(excess?100:0)+penalty+(s.target===c?i*3:loads[i]-(i%3===2?-11:0))+i*.08};
+      const distance=desired===undefined?0:Math.min(28,Math.abs(i-desired)*10);
+      const timing=s.target===c?i*3:loads[i]-loadGoal(s,i)+distance;
+      return {i,impact,excess,availability,score:impact.length*200+(excess?100:0)+penalty+timing+i*.08};
     }).sort((a,b)=>a.score-b.score);
   }
-  window.Degree={id:ai?'AI':'DSA',limits,sampleTarget,fundamentalGoal,electivesFor,choicesFor,units,rule,coreChecks,supportedPrerequisite,deptURL,announced,syllabus4012,summerSource,summerExcluded,summerPool,summerOK,summerFor,db,selective,choices,slots,group,areas,required,split,docs,isSlot,program,role,fits,part,term,pre,offer,load,check,audit,tags,yearTerms,cap,rankMoves};
+  window.Degree={id:ai?'AI':'DSA',limits,sampleTarget,fundamentalGoal,electivesFor,choicesFor,units,rule,coreChecks,supportedPrerequisite,deptURL,announced,syllabus4012,summerSource,summerExcluded,summerPool,summerOK,summerFor,db,selective,choices,slots,slotIds,group,areas,required,split,docs,isSlot,program,role,fits,part,term,pre,offer,load,check,audit,tags,yearTerms,cap,milestones,loadGoal,loadPenalty,firstTermOK,autoTermOK,rankMoves};
 })();
 
 </script>
@@ -1537,18 +1580,15 @@ window.TERMS = {
   'use strict';
   const D=window.Degree;
   const ai=window.AI_PROGRAM;
-  const {db,slots,group,required,pre,part,term,offer,cap,check,load,yearTerms,isSlot}=D;
+  const {db,group,required,pre,part,term,offer,cap,check,load,yearTerms,isSlot,milestones,loadGoal}=D;
   const preferred=ai ? ai.preferred : 'DSAA3071 DSAA3051 DSAA3032 DSAA3041 DSAA4032 DSAA3053 DSAA3074 DSAA4086 DSAA4040 DSAA1085 DSAA4011 DSAA3073 AIAA2290'.split(' ');
   const names={CCH:0,CCE1:0,CCE2:1,CCA:1,CCU:3,CCT:4,CCS1:6,CCS2:7,CCC:9,CCB:10,FE1:7,FE2:10};
-  const defaultTerms={UFUG1102:0,UFUG1105:0,UFUG1601:0,UFUG1603:0,UFUG1103:1,UFUG1106:1,UFUG1501:0,UFUG1503:0,UFUG1502:1,UFUG1504:1,UFUG2106:1,UFUG2601:1,UFUG2602:1,UFUG2103:3,UFUG2102:3,UFUG2104:3,UFUG1811:3,DSAA1001:0,DSAA2011:1,DSAA2012:3,DSAA2043:3,DSAA2031:4,DSAA2044:6,DLED3020:6,DLED4020:9,DSAA4591:9,DSAA2088:6,AIAA2205:3,AIAA3111:3,...ai?.defaultTerms};
-  // Keep calculus, algebra, statistics and introductory programming near the start of the degree.
-  // These are soft preferences. The PCC prerequisites remain the basis for eligibility.
-  const foundations=new Set('UFUG1102 UFUG1103 UFUG1105 UFUG1106 UFUG1601 UFUG1603 UFUG2102 UFUG2103 UFUG2104'.split(' '));
+  const defaultTerms={UFUG1501:0,UFUG1503:0,UFUG1502:1,UFUG1504:1,UFUG2106:1,UFUG1811:3,DSAA2012:6,DSAA2031:4,DSAA2044:6,DLED3020:6,DLED4020:9,DSAA4591:9,AIAA3111:3,...ai?.defaultTerms};
   function initial(y=2026){
-    const s={y:Number(y),plan:{},slots:{UCUG1051:'CCE1',UCUG1052:'CCE2'},or:{},pinned:[],done:[],target:'',over:[],summer:false,spread:true,difficulty:'medium',goal:'explore',interests:[]};
+    const s={y:Number(y),plan:{},slots:{UCUG1051:'CCE1',UCUG1052:'CCE2'},or:{},pinned:[],done:[],target:'',over:[],summer:false,spread:false,difficulty:'medium',goal:'explore',interests:[]};
     return recommend(s);
   }
-  function build(s,repair){
+  function build(s,repair,preferredTerms){
     const choices=D.choicesFor(s.y),hard=s.difficulty==='hard', g=group(s.y), allowed=new Set(D.program(s.y));
     // A selected English prerequisite can replace the unpinned default in its own slot.
     for(const [key,id] of [['UCUG1052-0','CCE1'],['DLED3020-0','CCE2']]){
@@ -1560,10 +1600,31 @@ window.TERMS = {
     }
     // Choosing an alternative commits the student to its destination course as well.
     const owners=Object.keys(s.or).map(key=>key.split('-')[0]).filter(c=>Object.hasOwn(s.plan,c));
+    // Earlier DSA intakes still need C++ and a separate breadth course. Use a free
+    // elective for data structures without displacing an assigned or pinned slot.
+    if(!ai&&!repair&&s.y<2025&&!s.slots.UFUG2602){
+      const reserved=[...Object.values(s.slots),...s.pinned];
+      const free=['FE1','FE2'].find(id=>!reserved.some(value=>value.startsWith(id)));
+      if(free)s.slots.UFUG2602=free;
+    }
     const mandatory=new Set([...s.done,...s.pinned,...Object.keys(s.slots),...owners,...Object.values(s.or),s.target].filter(c=>db[c]||isSlot(c)));
+    // Career tags influence ranking, but only an explicit data interest or course
+    // choice opts AI students into a second introduction, even on ASAP routes.
+    const interests=s.interests.map(t=>String(t).toLowerCase());
+    const allowIntro=!ai||interests.includes('data')||mandatory.has('DSAA1001')||(repair&&Object.hasOwn(s.plan,'DSAA1001'));
+    const eligible=c=>c!=='DSAA1001'||allowIntro;
     // An earlier semester can require regular CS even when another edition accepts Honors.
     const pick=(k,def)=>g[k].find(c=>mandatory.has(c)&&!s.slots[c])||(g[k].includes(def)&&!s.slots[def]?def:g[k].find(c=>!s.slots[c])||def);
-    const base=new Set(ai ? ai.selectBase(pick,hard,s.y,mandatory) : [...required,pick('calc1',hard||mandatory.has('UFUG1106')?'UFUG1105':'UFUG1102'),pick('calc2',hard?'UFUG1106':'UFUG1103'),pick('cs',hard&&s.y>=2026?'UFUG1603':'UFUG1601'),pick('cpp','UFUG2601'),pick('stats','UFUG2104'),pick('breadth',s.y>=2025?'UFUG2602':'UFUG1811'),pick('algebra','UFUG2103'),pick('discrete',hard?'DSAA2088':'UFUG2106'),pick('intro',hard?'DSAA1001':'AIAA2205'),pick('ml',hard?'DSAA2011':'AIAA3111')]);
+    const honors=subject=>s.preparation?.[subject]==='advanced'||(hard&&s.preparation?.[subject]!=='new');
+    const honorsCS=honors('programming')&&g.cs.includes('UFUG1603')&&pre('UFUG2602',s.y,1)[0].includes('UFUG1603');
+    const base=new Set([
+      ...required,pick('calc1',honors('math')||mandatory.has('UFUG1106')?'UFUG1105':'UFUG1102'),
+      pick('calc2',honors('math')?'UFUG1106':'UFUG1103'),pick('cs',honorsCS?'UFUG1603':'UFUG1601'),
+      pick('stats','UFUG2104'),pick('algebra','UFUG2103'),
+      ...(ai ? [pick('algorithms','UFUG2602'),pick('science',hard?'UFUG1503':'UFUG1501')] :
+        [pick('cpp','UFUG2601'),pick('breadth',s.y>=2025?'UFUG2602':'UFUG1811'),
+         pick('discrete','DSAA2088'),pick('intro','DSAA1001'),pick('ml','DSAA2011')])
+    ]);
     if(!ai){
       const sciences=g.science.filter(c=>mandatory.has(c)&&!s.slots[c]);
       for(const c of [...sciences,...(hard?['UFUG1503','UFUG1504']:['UFUG1501','UFUG1502']),'UFUG1401','UFUG1301']){
@@ -1573,6 +1634,11 @@ window.TERMS = {
     }
     if(base.has('UFUG1102')&&base.has('UFUG1106')&&!mandatory.has('UFUG1106')){base.delete('UFUG1106');base.add('UFUG1103')}
     const selected=repair?new Set(Object.keys(s.plan)):new Set([...base,...mandatory]);
+    // The usual AI introduction needs a programming course first. The DSA
+    // introduction has no prerequisite and can unlock an early ML commitment.
+    const pinnedBefore=(c,i)=>s.pinned.includes(c)&&s.plan[c]>=0&&s.plan[c]<i&&!s.done.includes(c);
+    const earlyML=ai&&(pinnedBefore('DSAA2011',3)||
+      (pinnedBefore('DSAA2012',4)&&!s.done.includes('DSAA2011')&&s.or['DSAA2012-0']!=='AIAA3111'));
     // An explicit OR choice also replaces the corresponding unpinned degree
     // alternative on Repair. Do this before traversing any downstream course.
     if(repair){
@@ -1588,17 +1654,22 @@ window.TERMS = {
         selected.add(choice);
       }
     }
-    for (const id of Object.keys(slots))if(!Object.values(s.slots).includes(id)) selected.add(id);
+    const slots=D.slotIds(s,repair);
+    for (const id of slots)if(!Object.values(s.slots).includes(id)) selected.add(id);
     let alternatives=[];
     function fillElectives(){
-      const interests=s.interests.map(t=>String(t).toLowerCase()),goal=D.tags[s.goal]||[];
+      const goal=D.tags[s.goal]||[];
       const rate=c=>{
         const features=[...db[c].tags,...D.areas.filter(k=>D.electivesFor(s.y)[k].includes(c))];
         const index=preferred.indexOf(c),regular=db[c].terms.some(t=>!t.endsWith('U'));
-        return (index<0?0:30-index)+interests.filter(t=>features.includes(t)).length*55+goal.filter(t=>features.includes(t)).length*22+(regular?8:s.summer&&db[c].terms.length?10:-17)+(hard&&c.startsWith('DSAA')?5:0)+(ai&&!regular&&!db[c].terms.length?-75:0);
+        // Prefer a schedulable elective to an undated catalog entry, especially
+        // when the latter would bring in additional unverified prerequisites.
+        const evidence=regular?8:db[c].terms.length?(s.summer?10:-17):-92;
+        return (index<0?0:30-index)+interests.filter(t=>features.includes(t)).length*55+
+          goal.filter(t=>features.includes(t)).length*22+evidence+(hard&&!ai&&c.startsWith('DSAA')?5:0);
       };
       const count=()=>D.audit({...s,plan:Object.fromEntries([...selected].map(c=>[c,0]))}).electives.length;
-      alternatives=choices.filter(c=>allowed.has(c)&&!selected.has(c)&&!Object.values(g).some(a=>a.includes(c))).sort((a,b)=>rate(b)-rate(a));
+      alternatives=choices.filter(c=>eligible(c)&&allowed.has(c)&&!selected.has(c)&&!Object.values(g).some(a=>a.includes(c))).sort((a,b)=>rate(b)-rate(a));
       for(const code of alternatives){
         if(count()>=8)break;
         if(db[code].terms.length&&db[code].terms.every(t=>t.endsWith('U'))&&(!s.summer||!D.summerPool.has(code)))continue;
@@ -1616,15 +1687,24 @@ window.TERMS = {
       // Older intakes can use the earlier DSAA 2043 edition only when the
       // course is free to move. A fixed Spring 2026 section needs UFUG 2602.
       const flexibleLegacy=c==='DSAA2043'&&s.y<=2024&&!(s.plan[c]>=0&&(repair||s.pinned.includes(c)));
-      const at=flexibleLegacy?3:s.plan[c]>=0?s.plan[c]:defaultTerms[c]??9;
-      const requirements=pre(c,s.y,at);
+      const at=flexibleLegacy?3:s.plan[c]>=0?s.plan[c]:preferredTerms[c]??9;
+      // A movable course may have a later edition accepting an Honors course already
+      // selected (e.g. AIAA 4220 and Calculus II). Validate each actual term below.
+      const movable=!(s.plan[c]>=0&&s.pinned.includes(c));
+      const requirements=pre(c,s.y,at).map((options,k)=>{
+        if(!movable||s.or[c+'-'+k]||options.some(p=>selected.has(p)))return options;
+        const latest=pre(c,s.y,10)[k];
+        return latest?.some(p=>selected.has(p))&&options.every(p=>latest.includes(p))?latest:options;
+      });
       requirements.forEach((options,k)=>{
         const force=s.or[c+'-'+k];
-        let opts=options.filter(p=>db[p]&&!visiting.has(p));
+        const opts=options.filter(p=>eligible(p)&&db[p]&&!visiting.has(p));
         if(!opts.length)return;
         function value(p){
-          const earliest={DSAA1001:0,UFUG1601:0,UFUG2601:0,UFUG1603:0,DSAA2011:1,UFUG2106:1,UFUG2602:1,AIAA2205:1,AIAA3111:3,DSAA2012:3,DSAA2043:3,DSAA2088:6,DSAA4040:7};
-          return (p===force?5000:0)+(s.done.includes(p)?2000:0)+(selected.has(p)?50:0)+(hard===p.startsWith('DSAA')?2:0)-(asap?(earliest[p]??2)*60:0);
+          const earliest={DSAA1001:0,UFUG1601:0,UFUG2601:s.preparation?.programming==='advanced'?0:3,UFUG1603:0,DSAA2011:1,UFUG2106:1,UFUG2602:1,AIAA2205:1,AIAA3111:3,DSAA2012:3,DSAA2043:3,DSAA2088:6,DSAA4040:7};
+          const route=p==='UFUG2602'||p==='DSAA2011'||p===(ai?'AIAA2205':'DSAA1001');
+          const shortcut=earlyML&&c==='DSAA2011'&&p==='DSAA1001';
+          return (p===force?5000:0)+(s.done.includes(p)?2000:0)+(shortcut?100:0)+(selected.has(p)?50:0)+(route?5:0)+(hard===p.startsWith('DSAA')?2:0)-(asap?(earliest[p]??2)*60:0);
         }
         const p=opts.sort((a,b)=>value(b)-value(a))[0];
         if(!selected.has(p)&&!repair&&!s.slots[p]&&!(ai&&p==='UFUG2602'&&s.y<2025&&selected.has('UFUG2601'))){
@@ -1633,7 +1713,7 @@ window.TERMS = {
           if(other){selected.delete(other);base.delete(other);base.add(p)}
         }
         if(!selected.has(p)&&db[p].common){
-          const id=Object.keys(slots).find(x=>selected.has(x)&&D.fits(x,p));
+          const id=slots.find(x=>selected.has(x)&&D.fits(x,p));
           if(id){selected.delete(id);s.slots[p]=id;}
         }
         deps[c].push(p);expand(p,asap);
@@ -1649,7 +1729,14 @@ window.TERMS = {
   function recommend(input,repair=false){
     const s=structuredClone(input),old=s.plan;
     s.notes=[]; s.y=Number(s.y); if(s.target)s.over=[];
-    const {selected,urgent,deps,alternatives}=build(s,repair);
+    const anchors=milestones(s.y,s.preparation);
+    if(!ai&&!s.spread)Object.assign(anchors,{FE2A:1,FE2B:3});
+    const {selected,urgent,deps,alternatives}=build(s,repair,{...defaultTerms,...anchors});
+    // In the older DSAA 2043 edition, C++ can be the only available path
+    // when both free slots are filled, or the student's explicit choice.
+    if(deps.DSAA2043?.includes('UFUG2601')&&anchors.UFUG2601!==0)anchors.UFUG2601=1;
+    const desiredTerm=c=>anchors[c]??defaultTerms[c]??names[s.slots[c]||c]??(db[c]?.credits===4?6:7);
+    const priority=c=>!repair&&anchors[c]!==undefined&&!urgent.has(c);
     const terms=yearTerms(s.summer),list=[...selected],height={};
     function depth(c,seen=[]){
       if(seen.includes(c))return 0;
@@ -1663,31 +1750,55 @@ window.TERMS = {
       depth(c);
       const slot=s.slots[c]||c;
       candidate[c]=terms.filter(i=>{
+        if(!D.autoTermOK(s,c,i))return false;
         if(c==='DSAA2042'&&offer(c,s.y,i)!=='announced')return false;
         if(c==='DSAA4012'&&i%3!==2)return false;
         if([ai?'AIAA4490':'DSAA4591','DLED4020'].includes(c))return i===9;
         if(slot==='CCH'||c==='UCUG1001')return i===0;
         if(slot==='CCE1'||slot==='CCE2')return i===names[slot];
-        if(i===0&&(['CCA','CCU','CCS1','CCS2'].includes(slot)||db[c]?.commonArea?.includes('Broadening')))return false;
+        if(i===0&&!D.firstTermOK(slot,c))return false;
         if(i%3===2&&!D.summerOK(c,s.y,i))return false;
         return true;
       });
     }
+    // A student can pin a course earlier than the suggested path. Reserve room
+    // for its prerequisite chain, working backwards through available terms.
+    const latest={};
+    function before(c,start){
+      for(const p of deps[c]||[]){
+        if(fixed.has(p))continue;
+        const last=candidate[p].findLast(i=>i+part(p).length<=start&&offer(p,s.y,i)!=='unseen');
+        if(last===undefined||last>=(latest[p]??Infinity))continue;
+        latest[p]=last;
+        before(p,last);
+      }
+    }
+    for(const c of fixed)before(c,old[c]);
+    // C++ can stay in Year 2 for a later ASAP deadline. Keep Year 1 spring
+    // available for earlier pinned prerequisites and legacy Algorithms routes.
+    if(candidate.UFUG2601&&anchors.UFUG2601===3&&(latest.UFUG2601??3)>=3){
+      candidate.UFUG2601=candidate.UFUG2601.filter(i=>i>=3);
+    }
     const oneSeason=c=>db[c]?.terms.length&&new Set(db[c].terms.map(t=>t[4])).size===1;
+    const lighterFinalYear=!repair&&!s.spread&&!s.target&&!s.summer&&!s.over.length;
     let best=null;
     for(let run=0;run<24;run++){
       const plan={},loads=Array(12).fill(0),pending=new Set(list);
       const put=(c,i)=>{plan[c]=i;pending.delete(c);if(i>=0)part(c).forEach((n,j)=>loads[i+j]+=n)};
       for(const c of fixed)put(c,old[c]);
+      // Some elective sets compete for the same fall sections. Try a second
+      // ordering that reserves room for them before flexible courses and slots.
+      const seasonal=lighterFinalYear&&run>=18;
       const score=c=>{
-        const id=s.slots[c]||c,rotation=Math.sin((run+1)*(list.indexOf(c)+1)*21.31);
-        return (candidate[c].length===1?1000:0)+(urgent.has(c)?500:0)+(foundations.has(c)?(run%3===1?85:35):0)+(oneSeason(c)?run%4*6:0)+height[c]*28+(isSlot(c)?-90:0)+(defaultTerms[c]!==undefined?14:0)+(repair&&old[c]>=0?4:0)-((names[id]??defaultTerms[c]??6)*.7)+rotation*(run%5)*2;
+        const rotation=Math.sin((run+1)*(list.indexOf(c)+1)*21.31);
+        const seasonPriority=oneSeason(c)?(seasonal?70:run%4*6):0;
+        return (candidate[c].length===1?1000:0)+(urgent.has(c)?500:0)+(latest[c]!==undefined?300:0)+(priority(c)?(run%3===1?180:85):0)+seasonPriority+height[c]*28+(isSlot(c)?-90:0)+(anchors[c]!==undefined||defaultTerms[c]!==undefined?14:0)+(repair&&old[c]>=0?4:0)-desiredTerm(c)*.7+rotation*(run%5)*2;
       };
       const order=[...pending].sort((a,b)=>score(b)-score(a));
       while(pending.size){
         const c=order.find(c=>pending.has(c)&&deps[c].every(p=>!pending.has(p)));
         if(!c)break;
-        const desired=names[s.slots[c]||c]??defaultTerms[c]??(db[c]?.credits===4?6:7);
+        const desired=desiredTerm(c);
         let bestTerm=-1,win=Infinity;
         for(const i of candidate[c]){
           if(part(c).some((n,j)=>loads[i+j]+n>cap(s,i+j)))continue;
@@ -1699,12 +1810,16 @@ window.TERMS = {
           const availability=offer(c,s.y,i),summer=i%3===2;
           if(availability==='unseen'&&(urgent.has(c)||db[c].terms.every(t=>t.endsWith('U'))))continue;
           const evidence=({listed:0,announced:0,forecast:1,unseen:60,open:0,unknown:6})[availability];
-          const budget=summer?3:s.summer?14:15;
-          const deficit=loads[i]+part(c)[0]-budget;
-          const spacing=(s.spread&&run%3!==0?1.25:0.22)*deficit;
-          const distance=(foundations.has(c)?3:1)*Math.abs(i-desired)*((isSlot(c)?0.25:1.5)+run%4*.45);
-          const disruption=(repair?40:!s.spread?10:1)*Number(old[c]>=0&&i!==old[c]);
-          const cost=evidence+(urgent.has(c)?i*100+evidence*4:distance+spacing+disruption+(summer?-(run%3===0?7:18):0)-(s.over.includes(i)&&!height[c]&&run%4!==0?14:0)+(height[c]?i*(run%3+1)*1.6:0));
+          const deficit=loads[i]+part(c)[0]-loadGoal(s,i);
+          const spacing=(isSlot(c)?3:run%3!==0?1.25:0.22)*deficit;
+          const distance=Math.abs(i-desired)*(priority(c)?18:isSlot(c)?0.25:1.5+run%4*.45);
+          const disruption=(repair?40:1)*Number(old[c]>=0&&i!==old[c]);
+          // Favor spring for flexible courses when fall fills up. A four-credit
+          // elective fits best in Year 3 alongside otherwise three-credit courses.
+          const flexible=seasonal&&!priority(c)&&!urgent.has(c);
+          const seasonCost=flexible&&i===6&&!oneSeason(c)&&run%2?18:0;
+          const sizeCost=flexible&&part(c)[0]===4&&i!==6&&i!==7?25:0;
+          const cost=evidence+seasonCost+sizeCost+(i>latest[c]?500:0)+(urgent.has(c)?i*100+evidence*4:distance+spacing+disruption+(summer?-(run%3===0?7:18):0)-(s.over.includes(i)&&!height[c]&&run%4!==0?14:0)+(height[c]?i*(run%3+1)*1.6:0));
           if(cost<win){win=cost;bestTerm=i;}
         }
         put(c,bestTerm);
@@ -1712,8 +1827,9 @@ window.TERMS = {
       for(const c of pending)put(c,-1);
       const errors=check({...s,plan});
       const wait=list.filter(c=>plan[c]===-1),unseen=list.filter(c=>!s.done.includes(c)&&plan[c]>=0&&offer(c,s.y,plan[c])==='unseen');
-      const delay=list.reduce((sum,c)=>sum+(foundations.has(c)?Math.max(0,plan[c]-defaultTerms[c])**2*3:0),0);
-      const planScore=(repair?0:delay)+(s.summer&&!repair&&!loads.some((n,i)=>n&&i%3===2)?800:0)+s.over.filter(i=>loads[i]<=18).length*500+wait.length*2e5+Object.keys(errors).length*1e5+(s.target?(plan[s.target]===-1?20:plan[s.target])*1e6:0)+unseen.length*2500+terms.reduce((v,i)=>v+(loads[i]-(s.over.includes(i)?21:i%3===2?3:s.summer?14:15))**2,0)*(s.spread?1:0.1)+list.filter(c=>plan[c]!==old[c]).length*(repair?20:1);
+      const deviation=list.reduce((sum,c)=>sum+(priority(c)?Math.abs(plan[c]-anchors[c])*80:0),0);
+      const workload=terms.reduce((sum,i)=>sum+D.loadPenalty(s,i,loads[i]),0);
+      const planScore=deviation+(s.summer&&!repair&&!loads.some((n,i)=>n&&i%3===2)?800:0)+s.over.filter(i=>loads[i]<=18).length*500+wait.length*2e5+Object.keys(errors).length*1e5+(s.target?(plan[s.target]===-1?20:plan[s.target])*1e6:0)+unseen.length*2500+workload+list.filter(c=>plan[c]!==old[c]).length*(repair?20:1);
       if(!best||planScore<best.score)best={score:planScore,plan,loads,wait,unseen,errors};
     }
     // Move flexible cards last. This prevents overload requests from delaying a prerequisite chain.
@@ -1723,13 +1839,14 @@ window.TERMS = {
       for(const c of alternatives){
         if(D.audit(s).electives.length>=8)break;
         if(Object.hasOwn(s.plan,c))continue;
-        const option=D.rankMoves(s,c).find(m=>!m.excess&&!m.impact.length&&m.availability!=='unseen');
+        const option=D.rankMoves(s,c).find(m=>D.autoTermOK(s,c,m.i)&&!m.excess&&!m.impact.length&&m.availability!=='unseen');
         if(!option)continue;
         s.plan[c]=option.i;
         best.loads[option.i]+=D.units(c);
       }
     }
-    const adjustable=list.filter(c=>!fixed.has(c)&&!urgent.has(c)&&best.plan[c]>=0&&part(c).length===1);
+    const adjustable=list.filter(c=>!fixed.has(c)&&!urgent.has(c)&&best.plan[c]>=0&&part(c).length===1)
+      .sort((a,b)=>Number(priority(a))-Number(priority(b)));
     const shift=(c,to)=>{
       const from=s.plan[c],credit=part(c)[0];
       if(!candidate[c].includes(to)||from===to||best.loads[to]+credit>cap(s,to)||offer(c,s.y,to)==='unseen')return false;
@@ -1739,15 +1856,46 @@ window.TERMS = {
     };
     if(!repair){
       for(const i of s.over)while(best.loads[i]<=18){
-        const chosen=adjustable.filter(c=>!s.over.includes(s.plan[c])&&s.plan[c]%3!==2).sort((a,b)=>best.loads[s.plan[b]]-best.loads[s.plan[a]]||Number(isSlot(b))-Number(isSlot(a))).find(c=>shift(c,i));
+        const chosen=adjustable.filter(c=>!s.over.includes(s.plan[c])&&s.plan[c]%3!==2).sort((a,b)=>Number(priority(a))-Number(priority(b))||best.loads[s.plan[b]]-best.loads[s.plan[a]]||Number(isSlot(b))-Number(isSlot(a))).find(c=>shift(c,i));
         if(!chosen)break;
       }
       if(s.summer&&!best.loads.some((n,i)=>n&&i%3===2)){
         for(const i of [2,5,8])if(adjustable.some(c=>!s.over.includes(s.plan[c])&&shift(c,i)))break;
       }
     }
+    if(lighterFinalYear&&!best.wait.length&&!Object.keys(best.errors).length){
+      lightenFinalYear(s,best.loads,alternatives,height);
+    }
     s.notes=planNotes(s);
     return s;
+  }
+
+  function lightenFinalYear(s,loads,alternatives,height){
+    // Some electives first become available in the final fall. Try replacing
+    // the lowest-ranked automatic choice with a supported Year 3 option.
+    // The ranking pool excludes commitments. Keep explicit interest matches.
+    for(const i of [9,10]){
+      if(loads[i]<=12)continue;
+      const electives=D.audit(s).electives;
+      const matches=c=>s.interests.some(t=>db[c].tags.includes(t)||D.electivesFor(s.y)[t]?.includes(c));
+      const drop=alternatives.findLast(c=>s.plan[c]===i&&electives.includes(c)&&!matches(c)&&!height[c]&&loads[i]-D.units(c)>=10);
+      if(!drop)continue;
+      const plan={...s.plan};
+      delete plan[drop];
+      for(const c of alternatives){
+        if(Object.hasOwn(s.plan,c))continue;
+        const to=[6,7].find(j=>loads[j]+D.units(c)<=cap(s,j)&&['listed','announced','forecast'].includes(offer(c,s.y,j))&&
+          !Object.keys(check({...s,plan:{...plan,[c]:j}})).length);
+        if(to===undefined)continue;
+        const next={...s,plan:{...plan,[c]:to}};
+        const audit=D.audit(next);
+        const projected=load(next.plan);
+        if(audit.electives.length!==8||audit.e<24||audit.missing.length||projected.reduce((a,b)=>a+b,0)<120)continue;
+        s.plan=next.plan;
+        loads=projected;
+        break;
+      }
+    }
   }
 
   // Recompute after manual moves and language switches, including on imported plans.
@@ -1768,6 +1916,9 @@ window.TERMS = {
     }
     if(wait.includes('AIAA4313')&&!s.summer)notes.push(t('AIAA 4313 has only summer offerings on record. Enable summer to try scheduling it.','AIAA 4313 仅有暑期开课记录。启用暑期后可重新推荐。'));
     if(wait.includes('DSAA2042'))notes.push(t('DSAA 2042 needs UFUG 2601 before Spring 2027 and room in that term. It is excluded from summer projections.','DSAA 2042 需在 2027 年春季前修完 UFUG 2601，并预留当学期学分。暑期预测不含此课。'));
+    if(!ai&&s.y===2026&&wait.includes('DSAA2042')&&s.preparation?.programming!=='advanced')notes.push(t(
+      'Only Advanced programming in Plan my four years puts C++ in the first fall automatically. You can also place and pin UFUG 2601 yourself.',
+      '仅当你在「定制我的大学四年」中选择编程基础扎实时，才会自动将 C++ 排在大一秋季。你也可以自行安排并固定 UFUG 2601。'));
     if(wait.includes('DSAA4012'))notes.push(s.summer?
       t('DSAA 4012 needs both DSAA 2031 and DSAA 2042 before an available summer. Check the placement of both prerequisites.','DSAA 4012 需要在可用的暑期前修完 DSAA 2031 和 DSAA 2042，请核对两门先修课的安排。'):
       t('DSAA 4012 has only summer evidence. Summer is off.','DSAA 4012 仅有暑期开课记录，当前未启用夏季学期。'));
@@ -1777,10 +1928,26 @@ window.TERMS = {
     addList('Waiting','待选区',wait);
     addList('No matching season on record','无该季开课记录',planned.filter(c=>offer(c,s.y,s.plan[c])==='unseen'));
     addList('No dated record','无学期记录',planned.filter(c=>offer(c,s.y,s.plan[c])==='unknown'));
-    addList('Review dependencies','请检查先修及同修安排',Object.keys(check(s)));
+    const issues=check(s);
+    addList('Review dependencies','请检查先修及同修安排',Object.keys(issues));
+    if(ai&&issues.DSAA2012&&s.plan.DSAA2012===3&&!Object.hasOwn(s.plan,'DSAA1001'))notes.push(t(
+      'For an early DSAA 2012, choose DSAA 1001 as the prerequisite for DSAA 2011, or move DSAA 2012 later.',
+      '如需提前修读 DSAA 2012，可在 DSAA 2011 的先修选项中指定 DSAA 1001，或推迟 DSAA 2012。'));
     addList('Above the selected limit','超出所选上限',yearTerms(true).filter(i=>loads[i]>cap(s,i)).map(when));
     addList('Requested overload not reached','未达到所选超额学分',s.over.filter(i=>loads[i]<=18).map(when));
-    if(s.difficulty==='hard')notes.push(t('Check Honors placement criteria before enrolling.','选课前请确认荣誉课程的资格要求。'));
+    if(!s.spread)notes.push(t(
+      `Aim for 17–18 credits per term in Years 1–2 and 10–12 in Year 4 to leave room for exchange, internships and applications. Including open slots, Year 4 has ${loads[9]} credits in fall and ${loads[10]} in spring.`,
+      `大一、大二每学期建议修 17–18 学分，大四每学期 10–12 学分，为交换、实习、求职或升学申请留出时间。含待选位在内，大四秋季安排 ${loads[9]} 学分，春季 ${loads[10]} 学分。`));
+    if(!ai&&['FE2A','FE2B'].some(c=>s.plan[c]>=0))notes.push(t(
+      'Free electives 2A and 2B reserve 1 and 2 credits. Check eligibility before choosing courses. Actual credits replace the reservation.',
+      '自由选修位 2A 和 2B 分别预留 1 和 2 学分。请确认所选课程能否计入自由选修，选定后按实际学分计算。'));
+    if(pre('UFUG2103',s.y,0).length&&s.plan.UFUG2103>=0)notes.push(t(
+      'The first-year rules for this intake require Calculus II before Linear Algebra. Aim for Year 2 fall.',
+      '本届大一适用的先修要求规定，修完微积分 II 后才能修线性代数，建议安排在大二秋季。'));
+    if(!ai&&s.slots.UFUG2602?.startsWith('FE'))notes.push(t(
+      'UFUG 2602 uses a free elective slot. Check eligibility with your advisor. The separate breadth requirement still applies.',
+      'UFUG 2602 占用一个自由选修位，请与导师确认能否计入学分。本届仍须另修一门拓展基础课。'));
+    if(planned.some(c=>db[c]?.name.startsWith('Honors')))notes.push(t('Check Honors placement criteria before enrolling.','选课前请确认荣誉课程的资格要求。'));
     return notes;
   }
   Object.assign(D,{initial,recommend,planNotes});
@@ -2368,7 +2535,10 @@ window.TERMS = {
   const makeId = () => globalThis.crypto?.randomUUID?.() || `p-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const sorted = xs => [...xs].sort();
   function signature(s) {
-    return JSON.stringify([s.goal,s.difficulty,s.target,s.summer,s.spread,sorted(s.over),sorted(s.interests),Object.entries(s.or).sort()]);
+    const fields=[s.goal,s.difficulty,s.target,s.summer,s.spread,sorted(s.over),sorted(s.interests),Object.entries(s.or).sort()];
+    // Uncustomized version 4 plans keep their original preference signature.
+    if(s.preparation)fields.push(s.preparation.math,s.preparation.programming);
+    return JSON.stringify(fields);
   }
   function entry(name, state) {
     return {id:makeId(),name,state:structuredClone(state),applied:signature(state)};
@@ -2467,8 +2637,9 @@ window.TERMS = {
 
   // A course pinned in Waiting is mandatory but has no fixed term in Degree.recommend.
   // Use this only for the search. Keep the student's actual pins and interests on the result.
-  function solve(source, options, preferred = [], beginner = false) {
+  function solve(source, options, preferred = []) {
     const input = structuredClone({...source, ...options});
+    if(!input.preparation)delete input.preparation;
     const keep = new Set([...source.pinned, ...source.done, ...Object.values(source.or), source.target]);
     const owners = Object.keys(source.or).map(key => key.split('-')[0]).filter(c => Object.hasOwn(source.plan,c));
     // The solver already retains OR owners. Keep their term so it can read
@@ -2487,6 +2658,8 @@ window.TERMS = {
     if (quality(result).slice(0,2).some(Boolean)) {
       const retry = structuredClone(input);
       const preserve = c => {
+        if (!D.autoTermOK(input,c,source.plan[c])) return;
+        if (window.AI_PROGRAM && c==='DSAA1001' && !keep.has(c) && !source.interests.includes('data')) return;
         if (retry.pinned.includes(c) || retry.done.includes(c) || !(source.plan[c] >= 0)) return;
         retry.pinned.push(c);
         retry.plan[c] = source.plan[c];
@@ -2505,16 +2678,6 @@ window.TERMS = {
         if (compare(quality(next),quality(result)) < 0) result = next;
         if (!quality(result).slice(0,2).some(Boolean)) break;
       }
-    }
-    // Give a new programmer a term of introductory CS before C++, including any
-    // necessary changes to the courses that depend on C++.
-    if (beginner && !fixed(source,'UFUG2601') && !result.over.includes(0) && result.plan.UFUG2601 === 0 &&
-        (result.plan.UFUG1601 ?? result.plan.UFUG1603) === 0) {
-      input.plan.UFUG2601 = 1;
-      input.pinned.push('UFUG2601');
-      const staged = D.recommend(input);
-      if ((!source.target || staged.plan[source.target] === result.plan[source.target]) &&
-          compare(quality(staged),quality(result)) <= 0) result = staged;
     }
     result.pinned = [...source.pinned];
     result.goal = source.goal;
@@ -2541,29 +2704,29 @@ window.TERMS = {
     if (!D.yearTerms(s.summer).includes(exchange) || s.over.includes(exchange)) return;
     const limit = exchange % 3 === 2 ? 0 : 9;
     const electives = D.audit(s).electives;
-    const priority = c => D.isSlot(c) ? 0 : electives.includes(c) ? 1 : 2;
+    const milestones = D.milestones(s.y,s.preparation);
+    const priority = c => D.isSlot(c) ? 0 : electives.includes(c) ? 1 : milestones[c] === undefined ? 2 : 3;
     const cards = Object.keys(s.plan).filter(c => s.plan[c] === exchange && !fixed(s,c) && D.part(c).length === 1);
     for (const c of cards.sort((a,b) => priority(a) - priority(b))) {
       if (D.load(s.plan)[exchange] <= limit) break;
-      const move = D.rankMoves(s,c).find(m => !m.excess && !m.impact.length && m.availability !== 'unseen' &&
-        !(m.i === 0 && ['CCA','CCU','CCS1','CCS2'].includes(s.slots[c] || c)));
+      const move = D.rankMoves(s,c).find(m => D.autoTermOK(s,c,m.i) && !m.excess && !m.impact.length && m.availability !== 'unseen');
       if (move) s.plan[c] = move.i;
     }
   }
 
   function generate(source, profile = {}) {
     const {math = 'ready', programming = 'ready', exchange = -1} = profile || {};
-    const beginner = programming === 'new';
-    const goal = solve(source, {}, [], beginner);
+    const preparation = math === 'ready' && programming === 'ready' ? undefined : {math,programming};
+    const goal = solve(source, {preparation}, []);
     goal.difficulty = source.difficulty;
     lighten(goal, exchange);
     const used = new Set([signature(goal)]);
     function alternative(options, preferences, balance = false) {
       let best, score;
       for (const courses of preferences) {
-        const s = solve(source, options, courses, beginner);
+        const s = solve(source, options, courses);
         const loads = D.load(s.plan);
-        const spread = D.yearTerms(false).reduce((v,i) => v + (loads[i] - (s.over.includes(i) ? 21 : s.summer ? 14 : 15)) ** 2, 0);
+        const spread = D.yearTerms(false).reduce((v,i) => v + (loads[i] - D.loadGoal(s,i)) ** 2, 0);
         const rank = [...quality(s), Number(used.has(signature(s))), balance ? spread : 0];
         if (!best || compare(rank, score) < 0) { best = s; score = rank; }
         if (!rank.some(Boolean)) break;
@@ -2577,7 +2740,7 @@ window.TERMS = {
         for (const c of D.audit(best).electives) {
           const from = best.plan[c];
           if (fixed(best,c) || best.over.includes(from) || from % 3 === 2) continue;
-          const move = D.rankMoves(best,c).find(m => !m.excess && !m.impact.length && m.availability !== 'unseen' &&
+          const move = D.rankMoves(best,c).find(m => D.autoTermOK(best,c,m.i) && !m.excess && !m.impact.length && m.availability !== 'unseen' &&
             (balance ? loads[m.i] + D.units(c) <= loads[from] : m.i < from) &&
             !used.has(signature({plan:{...best.plan,[c]:m.i}})));
           if (move) { best.plan[c] = move.i; break; }
@@ -2586,14 +2749,11 @@ window.TERMS = {
       used.add(signature(best));
       return best;
     }
-    const balanced = alternative({difficulty:'medium', spread:true, goal:'explore'},
+    const balanced = alternative({difficulty:'medium', spread:true, goal:'explore', preparation:undefined},
       window.AI_PROGRAM ? [['AIAA4435','AIAA4641'],['AIAA4432'],['AIAA3072'],[]] : [['AIAA2290','DSAA4040'], ['AIAA2290'], ['DSAA4040'], []], true);
-    const foundation = [];
-    if (programming === 'new') foundation.push('UFUG1601');
-    if (programming === 'advanced' && source.y >= 2026) foundation.push('UFUG1603');
-    const challenge = alternative({difficulty:math === 'new' ? 'medium' : 'hard', spread:true,
+    const challenge = alternative({difficulty:math === 'new' ? 'medium' : 'hard', preparation,
       goal:math === 'new' ? 'industry' : programming === 'advanced' ? 'masters' : 'research'},
-      window.AI_PROGRAM ? [[...foundation,'AIAA3072','AIAA4432'],[...foundation,'AIAA4711'],[...foundation,'AIAA4435'],foundation,[]] : [[...foundation, math === 'advanced' ? 'DSAA3073' : 'DSAA4011'], [...foundation, 'DSAA4040'], [...foundation,'UFUG2106','DSAA4011'], foundation, []]);
+      window.AI_PROGRAM ? [['AIAA3072','AIAA4432'],['AIAA4711'],['AIAA4435'],[]] : [[math === 'advanced' ? 'DSAA3073' : 'DSAA4011'], ['DSAA4040'], []]);
     const [en,zh] = goals[source.goal] || goals.explore;
     const load = D.load(goal.plan)[exchange];
     const exchangeTerm = D.yearTerms(goal.summer).includes(exchange);
@@ -2603,8 +2763,8 @@ window.TERMS = {
     }
     return [
       describe('balanced', balanced, 'Spread credits across terms and make room for a range of electives.', '尽量均衡各学期学分，兼顾不同方向的选修课。'),
-      describe('challenge', challenge, challenge.difficulty === 'hard' ? 'Combine honors options with advanced major electives.' : 'Build on standard foundations with advanced electives.',
-        challenge.difficulty === 'hard' ? '尝试荣誉课程，搭配进阶专业选修课。' : '从常规基础课起步，逐步挑战进阶选修课。'),
+      describe('challenge', challenge, 'Choose advanced electives and match Honors courses to your preparation.',
+        '结合数学和编程基础选择荣誉课程，搭配进阶专业选修课。'),
       describe('goal', goal, en + (exchangeTerm ? ` The exchange term has ${load} credits.` : ''),
         zh + (exchangeTerm ? `交流学期安排了 ${load} 学分。` : ''))
     ];
@@ -2677,7 +2837,7 @@ window.TERMS = {
     }
     function courseName(c) {
       if (!D.isSlot(c)) return D.db[c]?.name || c;
-      return c.startsWith('FE') ? `${categories.free} ${c.slice(-1)}` : join([categories.core, D.slots[c]]);
+      return c.startsWith('FE') ? `${categories.free} ${c.slice(2)}` : join([categories.core, D.slots[c]]);
     }
     const plans = payload.plans.map(({name, id, state:s}, index) => {
       const audit = D.audit(s), loads = D.load(s.plan), problems = D.check(s);
@@ -2978,7 +3138,7 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
 /* The example uses the same fields as a saved plan. Both languages share the data. */
 (() => {
   'use strict';
-  const example={plan:{DSAA2011:3,DSAA2012:4,DSAA3051:-1,UCUG1051:0},slots:{UCUG1051:'CCE1'},or:{'DSAA2012-0':'DSAA2011'}};
+  const example={plan:{DSAA2011:4,DSAA2012:6,DSAA3051:-1,UCUG1051:0},slots:{UCUG1051:'CCE1'},or:{'DSAA2012-0':'DSAA2011'}};
   const copy={
     zh:{title:'使用帮助',typical:'典型操作',advanced:'详细操作',steps:[
       ['1 · 从课表开始','先核对入学年。默认课表可以直接编辑。也可以点「定制我的大学四年」，填写数学、编程基础、兴趣和交换学期，生成三套方案并对比。'],
@@ -2987,15 +3147,16 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
       ['4 · 选课和查资料','点击「选择课程」填补共同核心课或自由选修位。点开课程卡，点击「教学进度」或「考核构成」可直接查看大纲。切换大纲版本只影响阅读，不会改动课表。点击「查看先修关系图」可以继续追溯。'],
       ['5 · 比较并保存','「一键生成三套方案」保留原方案。也可在「管理」中复制、重命名，再勾选两至三套进行对比。点「导出」保存 JSON 备份，换设备后可重新导入。']
     ],advancedItems:[
+      ['默认方案如何排课','大一秋季先修微积分 I、线性代数和计算机科学导论。2023 至 2025 级需先修完微积分 II，因此线性代数建议排在大二秋季。大一春季修微积分 II、应用统计和 UFUG 2602。','大二秋季建议修 DSAA 1001、DSAA 2043 和 C++（UFUG 2601）。只有在「定制我的大学四年」中把编程基础设为「基础扎实」才会自动将 C++ 提前至大一秋季。仅选择「进阶」难度仍安排在大二。也可用 AIAA 2205 替代 DSAA 1001。春季修 DSAA 2011，为深度学习做准备。默认优先选大三秋季的数据科学数学 DSAA 2088，离散数学 UFUG 2106 仍可替换。2023、2024 级如有空余自由选修位，优先用于 UFUG 2602。','「大四减负」建议大一、大二每学期修 17–18 学分，大四每学期修 10–12 学分（含待选位），为交换、实习、求职和升学申请留出时间。想让各学期负担更接近，可切换到「均衡学分」。均衡发展方案使用这一设置。','「进阶」优先选荣誉课。在「定制我的大学四年」中可分别设置数学和编程基础，影响目标导向和学术挑战方案。优先选荣誉计算机科学导论的前提是大一春季 UFUG 2602 接受该课。修改课表上的难度会重置分科偏好。'],
       ['编辑和对比','点击列标题切换正在编辑的方案，顶部偏好也会随之切换。在同一列中拖动课程，或点击课程直接调整。点「只看差异」核对学期、课程选择、已修、固定和先修选项。「撤销」可恢复当前方案上一次修改。'],
       ['学分、难度和尽早修读','常规学期上限为 18 学分。「超额修读」会尝试在指定学期安排 19–21 学分，须自行确认审批条件。暑期上限为 6 学分。「尽早修读」会清空超额设置，优先安排目标 DSAA 课程及其先修课。','同一要求有多种选课方式时，进阶模式偏好荣誉课和 DSAA 课程。个性化推荐中，目标导向方案会尽量为交换学期减负。固定的课程越多，三套结果越可能相同。'],
       ['固定、已修与修复','手动移动或替换的具体课程会自动固定。置于待选区的固定课程可在推荐时重新排入学期。已修课程不可直接移动，要先取消已修。点击「修复」预览如何补齐先修课、减少冲突。固定安排可能使冲突无法完全消除，请查看「学分进度」中的提醒。'],
       ['如何选择先修课','例如 DSAA 2012 的先修条件可由 DSAA 2011 或 AIAA 3111 满足。打开 DSAA 2012，点选 DSAA 2011 后再推荐。点击「自动」恢复系统选择。每组「或」满足一门即可，各组之间的「且」需同时满足。'],
       ['课程图谱与先修版本','「学期负荷」可对照多套方案，「培养方案」按入学年显示学位要求。在「先修全图」切换目标课程和「或」选项可预览不同路线，不会改动课表。搜索课程后，点击节点查看「课程路径」，沿先修、同修和后续课程继续探索。','先修条件默认按课程的修读学期读取，未安排的课使用最新收录版本。切换「先修版本」可以查看其他学期。「合并各届课程」只扩大浏览范围。图中的层级表示最短先修路径，实际选课还要核对开课、成绩和同修条件。'],
-      ['搜索和待选位','按 / 打开课程搜索。可以用课程代码、名称、标签、简介或大纲关键词搜索，排序还考虑开课记录与兴趣。点击多个类别或标签可并排保留多个课程区。','十个共同核心课位中有两个英语默认选项，另有两个自由选修位。空位会预留学期负荷。只有已排入学期的具体课程计入学分进度。'],
+      ['搜索和待选位','按 / 打开课程搜索。可以用课程代码、名称、标签、简介或大纲关键词搜索，排序还考虑开课记录与兴趣。点击多个类别或标签可并排保留多个课程区。','十个共同核心课位中有两个英语默认选项，自由选修位 1 预留 3 学分。「大四减负」中，选修位 2A、2B 分别预留 1、2 学分。选课前请确认能否计入自由选修，选定后按实际学分计算。只有已排入学期的具体课程计入学分进度。'],
       ['暑期开课极不稳定','预测参考 2026 年暑期，排除 DSAA 2042 和 DSAA 3073。两门课仍显示在历史记录中。关闭「启用暑期」后，点击「推荐方案」预览更改。请在注册前核对学校正式课表和培养要求。'],
       ['导出与导入','可导出当前方案、所选对比方案或本届所有方案。JSON 可继续编辑。CSV 提供课程与学期明细。Excel（XLSX）含分方案工作表和差异汇总。HTML 是可独立打开和打印的静态报告。','导入 JSON 后，系统在文件对应的入学年追加方案，重名时自动编号，同时恢复文件中的语言和主题。支持旧版 version 3 单方案备份。'],
-      ['JSON 导出格式 · version 4','顶层 y 表示入学年，exportedAt 为导出时间，lang 和 theme 记录语言和主题。activeId 指向当前方案，compareIds 为所选方案的编号列表。mode 的 board、compare、diff 分别对应课表、完整对比、只看差异。','plans 数组中每项包含 id、name、state 和 applied。applied 记录最近应用的推荐偏好，用于判断课表是否待更新。explanation 可包含中英文策略说明。','以下是 state 的部分示例，导入时请使用完整备份。',example,'plan 的值为课程起始学期。大一到大四的秋春学期分别为 0、1，3、4，6、7 和 9、10。暑期为 2、5、8，-1 表示待选区。slots 把具体课程对应到选课位。or 中的 DSAA2012-0 表示 DSAA 2012 的第一组先修条件。','pinned 和 done 记录固定及已修课程。over、target、summer、spread 对应超额学期、尽早修读目标、暑期和均衡学分。goal、difficulty、interests 记录目标、难度与兴趣。views 记录课程区，notes 存放推荐说明。'],
+      ['JSON 导出格式 · version 4','顶层 y 表示入学年，exportedAt 为导出时间，lang 和 theme 记录语言和主题。activeId 指向当前方案，compareIds 为所选方案的编号列表。mode 的 board、compare、diff 分别对应课表、完整对比、只看差异。','plans 数组中每项包含 id、name、state 和 applied。applied 记录最近应用的推荐偏好，用于判断课表是否待更新。explanation 可包含中英文策略说明。','以下是 state 的部分示例，导入时请使用完整备份。',example,'plan 的值为课程起始学期。大一到大四的秋春学期分别为 0、1，3、4，6、7 和 9、10。暑期为 2、5、8，-1 表示待选区。slots 把具体课程对应到选课位。or 中的 DSAA2012-0 表示 DSAA 2012 的第一组先修条件。','pinned 和 done 记录固定及已修课程。over、target、summer、spread 对应超额学期、尽早修读目标、暑期和均衡学分。可选的 preparation 记录数学与编程基础。goal、difficulty、interests 记录目标、难度与兴趣。views 记录课程区，notes 存放推荐说明。'],
       ['主题、数据与隐私','点击「主题」选择插图和配色。方案和偏好默认保存在当前浏览器的本地存储中，不会自动上传或跨设备同步。清除站点数据、使用无痕窗口或移到其他设备前，请导出 JSON。']
     ]},
     en:{title:'Help',typical:'Getting started',advanced:'Advanced operations',steps:[
@@ -3005,15 +3166,16 @@ ${comparison.join('')}${plans.map(plan).join('')}</main></body></html>`;
       ['4 · Find courses','Select Choose course to fill a Common Core or free elective slot. On a card, select Course outline or Assessment to read the syllabus. Switching editions leaves your plan unchanged. Select Explore prerequisites to trace the course path.'],
       ['5 · Compare and save','Generate 3 plans keeps your original. You can also copy or rename plans in Manage and select two or three for comparison. Export JSON to continue on another device.']
     ],advancedItems:[
+      ['How the default plan works','Start with Calculus I, Linear Algebra and Introduction to Computer Science. For 2023–25 intakes, Linear Algebra follows Calculus II in Year 2 fall. Take Calculus II, Applied Statistics and UFUG 2602 in Year 1 spring.','In Year 2 fall take DSAA 1001, DSAA 2043 and C++ (UFUG 2601). Only Advanced programming in Plan my four years moves C++ to Year 1 fall automatically. Hard difficulty alone keeps it in Year 2. You can choose AIAA 2205 instead of DSAA 1001. Take DSAA 2011 in spring to prepare for Deep Learning. The planner favors DSAA 2088 in Year 3 fall over UFUG 2106. For 2023–24 entrants, UFUG 2602 uses an available free elective slot.','Lighter Year 4 aims for 17–18 credits per term in Years 1–2 and 10–12 in Year 4, including open slots. This leaves time for exchange, internships and applications. Select Spread load for more even terms. The Balanced strategy uses this setting.','Hard favors Honors courses. In Plan my four years, set math and programming separately for the Goal-oriented and Academic challenge plans. Honors CS must satisfy the spring UFUG 2602 rule. Changing Difficulty on the board resets those subject preferences.'],
       ['Edit and compare','Select a column title to edit its preferences. Drag courses within that column or select a course to edit it. Differences shows changes in placement, course selection, completion, pins and prerequisites. Undo restores the last edit to the current plan.'],
       ['Credits, difficulty and ASAP','Regular terms allow 18 credits. Overload requests 19–21 credits in selected terms, subject to approval. Summer allows 6. DSAA ASAP clears overload requests and prioritizes the target and its prerequisites.','Hard favors Honors and DSAA alternatives for the same requirement. The goal-oriented strategy tries to lighten your exchange term. Locked schedules can yield identical strategies.'],
       ['Pins, completion and repair','Manually moving or swapping a course pins it. A pin in Waiting keeps the course available for scheduling. Mark a completed course incomplete before moving it. Repair previews prerequisite and placement fixes. Review Degree plan alerts for unresolved conflicts.'],
       ['OR prerequisites','DSAA 2012 accepts either DSAA 2011 or AIAA 3111. Open DSAA 2012, select DSAA 2011 and request a recommendation. Select Auto to remove the preference. Satisfy one course in each OR group and every group joined by AND.'],
       ['Course maps and editions','Plan loads compares the selected schedules. Degree map shows requirements for your intake. In All prerequisites, change the target and OR options to preview routes without changing your plan. Search and select a course to explore its prerequisites, corequisites and subsequent courses in Course path.','Automatic rules use each planned enrollment term or the latest recorded edition for unscheduled courses. Select a term to inspect that edition. Union of all intakes expands the course list. Levels show the shortest prerequisite path. Check offerings, grades and corequisites separately.'],
-      ['Search and open slots','Press / to search by code, title, tag, abstract or syllabus keywords. The ranking also uses offering history and interests. Select multiple areas or tags to keep several course lists open.','Two English defaults fill two of the ten Common Core slots. There are also two free electives. Open slots reserve load. Only scheduled, named courses earn planned degree credits.'],
+      ['Search and open slots','Press / to search by code, title, tag, abstract or syllabus keywords. The ranking also uses offering history and interests. Select multiple areas or tags to keep several course lists open.','Two English defaults fill two of the ten Common Core slots. Free elective 1 reserves three credits. In Lighter Year 4, slots 2A and 2B reserve one and two credits separately. Confirm eligibility before filling them. The course credits replace the reservation. Only scheduled, named courses earn planned degree credits.'],
       ['Summer is highly volatile','Projections use Summer 2026 and exclude DSAA 2042 and DSAA 3073. Both remain in the historical record. After switching summer off, use Recommend plan to preview the changes. Confirm official sections and requirements before registration.'],
       ['Export and import','Export the current plan, the selected comparison or all plans for one intake. JSON is an editable backup. CSV lists course and term records. Excel (XLSX) includes plan sheets and a difference summary. HTML is a standalone printable report.','Import appends plans to the intake in the file, numbers duplicate names and restores the saved theme and language. Version 3 single-plan JSON files are also accepted.'],
-      ['JSON format · version 4','At the top level, y is the intake, exportedAt the timestamp, lang the language and theme the palette. activeId identifies the current plan. compareIds lists selected plans. mode is board, compare or diff.','Each entry in plans has an id, name, state and applied. The applied field records the last applied preferences so the planner can detect pending changes. An optional explanation contains bilingual strategy notes.','This example shows part of state. Use a full backup for import.',example,'The plan maps course codes to starting terms. Fall and spring pairs are 0 and 1, 3 and 4, 6 and 7, 9 and 10. Summer uses 2, 5 and 8. Waiting uses -1. The slots map assigns courses to open positions. The or key DSAA2012-0 identifies the first prerequisite group for DSAA 2012.','pinned and done list pinned and completed courses. over, target, summer and spread control overloads, ASAP, summer and balancing. goal, difficulty and interests record your preferences. views saves open course lists and notes stores recommendation notes.'],
+      ['JSON format · version 4','At the top level, y is the intake, exportedAt the timestamp, lang the language and theme the palette. activeId identifies the current plan. compareIds lists selected plans. mode is board, compare or diff.','Each entry in plans has an id, name, state and applied. The applied field records the last applied preferences so the planner can detect pending changes. An optional explanation contains bilingual strategy notes.','This example shows part of state. Use a full backup for import.',example,'The plan maps course codes to starting terms. Fall and spring pairs are 0 and 1, 3 and 4, 6 and 7, 9 and 10. Summer uses 2, 5 and 8. Waiting uses -1. The slots map assigns courses to open positions. The or key DSAA2012-0 identifies the first prerequisite group for DSAA 2012.','pinned and done list pinned and completed courses. over, target, summer and spread control overloads, ASAP, summer and balancing. When present, preparation records math and programming levels. goal, difficulty and interests record your preferences. views saves open course lists and notes stores recommendation notes.'],
       ['Themes and privacy','Select Themes to change the illustration and palette. Plans and settings are stored in this browser. There is no automatic upload or device sync. Export JSON before clearing site data, closing a private window or changing devices.']
     ]}
   };
@@ -3456,7 +3618,7 @@ window.DemoDataZh={"duration":285.4166666666667,"chapters":[{"time":0.0,"en":"Yo
     const t=(en,zh)=>lang==='zh'?zh:en;
     const term=i=>i===-1?t('Waiting','待选区'):i==null?t('Unplanned','未选'):D.term(s.y,i).slice(0,4)+' '+t(['Fall','Spring','Summer'][i%3],'秋春夏'[i%3]);
     const status=c=>s.done.includes(c)?t('Completed','已修'):term(s.plan[c]);
-    const label=c=>D.isSlot(c)?(c.startsWith('FE')?t('Free elective ','自由选修 ')+c.slice(-1):D.slots[c]):codeLabel(c);
+    const label=c=>D.isSlot(c)?(c.startsWith('FE')?t('Free elective ','自由选修 ')+c.slice(2):D.slots[c]):codeLabel(c);
     const action=(a,text,attr='',cls='')=>`<button type="button" data-map="${a}" class="${cls}" ${attr}>${text}</button>`;
     const node=(c,detail='')=>action('trace',`<b>${esc(label(c))}</b><small>${status(c)}</small>${detail}`,`data-code="${esc(c)}" title="${esc(D.db[c]?.name)}"`,'atlas-node'+(s.plan[c]>=0?' on-plan':''));
     const switcher=[['load',t('Plan loads','学期负荷')],['program',t('Degree map','培养方案')],['graph',t('All prerequisites','先修全图')],['trace',t('Course path','课程路径')]].map(([k,v])=>action('tab',v,`data-tab="${k}" aria-pressed="${k===tab}"`,k===tab?'active':'')).join('');
@@ -3502,7 +3664,7 @@ window.DemoDataZh={"duration":285.4166666666667,"chapters":[{"time":0.0,"en":"Yo
         <h3>${branches[0][0]} · ${ai&&s.y<2025?'21–22':D.limits.fundamental}</h3>${Object.keys(groups).filter(k=>!['intro','ml'].includes(k)).map(renderGroup).join('')}
         <h3>${branches[1][0]} · ${D.limits.required}</h3>${['intro','ml'].filter(k=>groups[k]).map(renderGroup).join('')}${row(t('All required','全部必修'),D.required)}
         <h3>${branches[2][0]} · ${a.electives.length} / 8 ${t('courses','门')} · ${a.e} / 24 ${t('credits','学分')}</h3><p>${ai?t('Choose any eight courses from the list for at least 24 credits. The topic groups have no quotas.','从以下清单任选 8 门，至少 24 学分。方向只用于浏览，各方向没有单独的门数要求。'):t('Areas are for browsing. A course used above cannot count again here.','方向用于浏览。已计入基础课或专业必修的课程不能重复计入专业选修。')}</p>${D.areas.map(k=>row(names[k],D.electivesFor(s.y)[k])).join('')}
-        <h3>${branches[3][0]} · 30</h3><p>${t('Ten Common Core slots and two free electives. Select open slots in the planner to search.','共同核心课设十个选课位，另有两个自由选修位。可在课表中点击待选位搜索。')}</p>
+        <h3>${branches[3][0]} · 30</h3><p>${t('The planner reserves ten Common Core slots and six free elective credits. Select an open slot to search.','规划中设有十个共同核心课位，另预留六个自由选修学分。可在课表中点击待选位搜索。')}</p>
         ${row(t('Chosen courses','已选课程'),Object.keys(s.slots))}`;
     }
     if(tab==='load'||tab==='program')return intro+(tab==='load'?workload():degree());
@@ -3661,7 +3823,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   let lang = prefs.lang==='en'?'en':'zh', compact = !!prefs.compact, saved = true;
   const areaName = a => t(...areaNames[a]);
   const areaFull = a => D.areas.includes(a) ? `${t(ai?'Major elective':'Major selective','专业选修')} · ${areaName(a)}` : areaName(a);
-  const slotName = s => s.startsWith('FE') ? `${areaName('free')} ${s.slice(-1)}` : `${areaName('core')} · ${D.slots[s]}`;
+  const slotName = s => s.startsWith('FE') ? `${areaName('free')} ${s.slice(2)}` : `${areaName('core')} · ${D.slots[s]}`;
   const name = c => D.isSlot(c) ? slotName(c) : db[c]?.name || c;
   const credits = c => D.part(c).reduce((a,b)=>a+b,0);
   const format = c => c.replace(/^(\w{4})(\d{4})/,'$1 $2');
@@ -3674,6 +3836,8 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     if(!slots || !or || typeof slots!=='object' || typeof or!=='object' || Array.isArray(slots) || Array.isArray(or)) throw Error('slots');
     if(entries.some(([c,i])=>!known(c)||!Number.isInteger(i)||i< -1||i+D.part(c).length>11))throw Error('course');
     if(Object.entries(slots).some(([c,id])=>typeof id!=='string'||!has(db,c)||!has(raw.plan,c)||!D.isSlot(id)||has(raw.plan,id)||!D.fits(id,c)) || list(Object.values(slots)).length!==Object.keys(slots).length)throw Error('wildcard');
+    const ids=new Set([...Object.keys(raw.plan),...Object.values(slots)]);
+    if(ids.has('FE2')&&(ids.has('FE2A')||ids.has('FE2B')))throw Error('duplicate free elective');
     for(const [key,choice] of Object.entries(or)){
       const match=String(key).match(/^(\w+)-(\d+)$/),course=match?.[1],index=match?Number(match[2]):-1;
       if(!course||!has(db,course)||typeof choice!=='string'||!has(db,choice))throw Error('prerequisite');
@@ -3689,7 +3853,13 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     const {y,plan,pinned,done,over,target,summer,spread,goal,interests,difficulty}=raw;
     const views=Array.isArray(raw.views)?list(raw.views.filter(x=>typeof x==='string'&&(areas.includes(x)||x.startsWith('#')&&allTags.includes(x.slice(1)))&&interests.includes(x.replace(/^#/,'')))):undefined;
     const notes=Array.isArray(raw.notes)?raw.notes.filter(x=>typeof x==='string'):[];
-    return {y,plan,slots,or,pinned,done,over:target?[]:over,target,summer,spread,goal,interests,difficulty,views,notes};
+    const state={y,plan,slots,or,pinned,done,over:target?[]:over,target,summer,spread,goal,interests,difficulty,views,notes};
+    if(raw.preparation){
+      const {math,programming}=raw.preparation;
+      if(![math,programming].every(level=>['new','ready','advanced'].includes(level)))throw Error('preparation');
+      state.preparation={math,programming};
+    }
+    return state;
   }
   const B=window.PlanBook, Themes=window.Themes;
   let theme=Themes.list.some(x=>x.id===prefs.theme)?prefs.theme:'light';
@@ -3769,6 +3939,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       <div class="start-plans">${btn('customize',t('Plan my four years','定制我的大学四年')+glyph('next'),'customize')}
       ${btn('generate',t('Generate 3 plans','一键生成三套方案'),'text')}</div></section>`;
   }
+  const loadLabel=spread=>spread?t('Spread load','均衡学分'):t('Lighter Year 4','大四减负');
   function plannerControls(){
     const toggle=(id,label,checked)=>`<label class="toggle"><input type="checkbox" id="${id}" ${checked?'checked':''}>${label}</label>`;
     const config=(id,label,options)=>`<label class="config"><small>${label}</small><select id="${id}">${options}</select></label>`;
@@ -3777,7 +3948,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       ${config('goalSelect',t('Goal','目标'),Object.entries(goals).map(([g,a])=>opt(g,t(...a),state.goal)).join(''))}
       ${config('difficulty',t('Difficulty','难度'),opt('medium',t('Medium','中等'),state.difficulty)+opt('hard',t('Hard','进阶'),state.difficulty))}
       ${config('targetCourse',t(ai?'ASAP · ≤18':'DSAA ASAP · ≤18','尽早修读 · ≤18'),opt('',t('No target','无指定课程'),state.target)+targets(state.y).map(c=>opt(c,`${format(c)} · ${name(c)}`,state.target)).join(''))}
-      <div class="toggles">${toggle('spreadLoad',t('Spread load','均衡学分'),state.spread)}${toggle('summerToggle',t('Summer','启用暑期'),state.summer)}</div>
+      <div class="toggles"><select id="spreadLoad" aria-label="${t('Term loads','学期负荷')}">${opt(false,loadLabel(false),state.spread)+opt(true,loadLabel(true),state.spread)}</select>${toggle('summerToggle',t('Summer','启用暑期'),state.summer)}</div>
       ${btn('overload',t('Overload','超额修读')+` · ${state.over.length}`,'',state.target?'disabled':'')}
       ${btn('recommend',glyph('star')+t('Recommend plan','推荐方案'),'primary'+(dirty()?' pending':''),'id="recommendButton"')}</section>
       ${dirty()?`<div class="pending-note" role="status">${glyph('star')}${t('Settings changed. Select Recommend plan to preview the new schedule.','偏好已更改，课表尚未更新。点击「推荐方案」预览调整。')}${btn('recommend',t('Preview','立即预览')+' →','text')}</div>`:''}`;
@@ -3980,6 +4151,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   function rankResults(){
     const terms=query.trim().replace(/^#/, '').split(/[\s,，]+/).map(fold).filter(Boolean),q=terms.join(''),idx=state.plan[replacing],slot=slotOf(replacing);
     const pool=replacing?alternatives(replacing):codes;
+    const reserved=slot?credits(slot):3;
     const result=[];
     for(const c of pool){
       if((replacing&&has(state.plan,c))||(scope!=='all'&&!eligibleForInterest(c,scope)))continue;
@@ -3992,7 +4164,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       const match=Math.max(phrase,parts.length?parts.reduce((a,b)=>a+b)/parts.length:0)+(q===id?1000:phrase>100?80:0);
       const evidence=idx>=0?D.offer(c,state.y,idx):null;
       const fit=!(idx>=0)||(!D.coreChecks(c,idx,state.plan).length&&D.pre(c,state.y,idx).every(g=>g.some(p=>D.supportedPrerequisite(state,p,idx))));
-      const score=match+views().filter(x=>eligibleForInterest(c,x)).length*10+D.tags[state.goal].filter(x=>v.tags.includes(x)).length*4+(evidence==='listed'?30:evidence==='announced'?27:evidence==='forecast'?22:evidence==='unseen'?-12:0)+(fit?20:0)+(credits(c)===3?4:0)+(slot||!c.startsWith(prefix)?0:6);
+      const score=match+views().filter(x=>eligibleForInterest(c,x)).length*10+D.tags[state.goal].filter(x=>v.tags.includes(x)).length*4+(evidence==='listed'?30:evidence==='announced'?27:evidence==='forecast'?22:evidence==='unseen'?-12:0)+(fit?20:0)+(credits(c)===reserved?(slot?.startsWith('FE')?32:4):0)+(slot||!c.startsWith(prefix)?0:6);
       result.push({c,score,evidence,fit});
     }
     return result.sort((a,b)=>b.score-a.score||a.c.localeCompare(b.c));
@@ -4009,7 +4181,8 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   function browse(c='',filter='all',keep=false){
     replacing=c;scope=filter;if(!keep)query='';
     const id=slotOf(c),title=id?slotName(id):c?`${t('Swap','替换')} ${format(c)}`:t('Course library','课程库');
-    modal(title,`<div class="search-field">${searchIcon}<input type="search" id="searchInput" value="${esc(query)}" placeholder="${t('Search code, title, tag or topic','搜索代码、名称、标签或主题')}" aria-label="${t('Search courses','搜索课程')}"></div><small id="matchCount"></small><div id="results"></div>`,c?moveTools(c):'','picker');
+    const hint=id?.startsWith('FE')?`<p>${t(`Reserved load is ${credits(id)} cr. Choosing a course replaces it with the actual credits. Confirm free elective eligibility.`,`此位预留 ${credits(id)} 学分，选课后按实际学分计算。请确认课程能否计入自由选修。`)}</p>`:'';
+    modal(title,`${hint}<div class="search-field">${searchIcon}<input type="search" id="searchInput" value="${esc(query)}" placeholder="${t('Search code, title, tag or topic','搜索代码、名称、标签或主题')}" aria-label="${t('Search courses','搜索课程')}"></div><small id="matchCount"></small><div id="results"></div>`,c?moveTools(c):'','picker');
     results();$('searchInput').focus();
   }
   function summerHistory(){
@@ -4079,7 +4252,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
     const listText=a=>a.length?a.join(' · '):'—';
     const metrics=[
       metric(t('Goal','发展目标'),({s})=>t(...goals[s.goal])+' · '+(s.difficulty==='hard'?t('Hard','进阶'):t('Medium','中等'))),
-      metric(t('Preferences','偏好'),({s})=>listText([s.summer?t('Summer','启用暑期'):t('No summer','不排暑期'),s.spread?t('Balanced','均衡学分'):'',s.target?format(s.target)+' ASAP':'',...s.over.map(i=>term(i)+' '+t('overload','超额')),...s.interests.map(x=>esc(x))].filter(Boolean))),
+      metric(t('Preferences','偏好'),({s})=>listText([s.summer?t('Summer','启用暑期'):t('No summer','不排暑期'),loadLabel(s.spread),s.target?format(s.target)+' ASAP':'',...s.over.map(i=>term(i)+' '+t('overload','超额')),...s.interests.map(x=>esc(x))].filter(Boolean))),
       metric(t('Credits','规划学分'),({a})=>`<b>${a.total} / 120</b> · ${a.open.length} ${t('open slots','个待选位')}`),
       metric(t('Completed','已修课程'),({s})=>`${s.done.length} · ${s.done.reduce((n,c)=>n+credits(c),0)} ${t('credits','学分')}`),
       metric(t('Alerts','冲突提醒'),({s,l,e})=>listText([...Object.entries(e).map(([c,v])=>`${format(c)} ${esc(v.map(problemText).join(', '))}`),...l.flatMap((n,i)=>n>D.cap(s,i)?[`${term(i)} ${n}/${D.cap(s,i)}`]:[])])),
@@ -4129,7 +4302,7 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
   }
   function customize(y=state.y){
     const model=y===state.y?book:restore(y),base=model.plans.find(p=>p.id===model.activeId);
-    const s=base.state, previous=storage.read(`${key}.profile.${y}`)||{};
+    const s=base.state, previous={...storage.read(`${key}.profile.${y}`),...s.preparation};
     const field=(id,label,options)=>`<label class="edit-label">${label}<select id="${id}">${options}</select></label>`;
     const level=(id,label)=>field(id,label,[['new',t('Starting out','刚入门')],['ready',t('Comfortable','有一定基础')],['advanced',t('Advanced','基础扎实')]].map(([v,l])=>opt(v,l,previous[id]||'ready')).join(''));
     const interestTags=list([...D.areas,...(ai?['vision','robotics','ethics']:[]),'math','programming','nlp','database','ml','business',...s.interests]);
@@ -4138,6 +4311,8 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       ${level('math',t('Math','数学基础'))}${level('programming',t('Programming','编程基础'))}
       ${field('profileTarget',t(ai?'ASAP · ≤18 credits':'DSAA ASAP · ≤18 credits','尽早修读 · 常规学期 ≤18 学分'),opt('',t('None','无指定课程'),s.target)+targets(y).map(c=>opt(c,`${format(c)} · ${name(c)}`,s.target)).join(''))}
       ${field('exchange',t('Lighter term for exchange','为交换留出时间'),opt(-1,t('No preference','不指定学期'),previous.exchange??-1)+D.yearTerms(false).map(i=>opt(i,term(i,y),previous.exchange)).join(''))}</div>
+      <p>${t('Advanced math favors Honors Calculus I and II. Advanced programming favors Honors CS when it leads to UFUG 2602 in spring. These preferences apply to Academic challenge and Goal-oriented.','数学基础扎实可优先选荣誉微积分 I、II。编程基础扎实且大一春季 UFUG 2602 接受荣誉计算机科学导论时，优先选荣誉班。这些偏好适用于学术挑战和目标导向方案。')}</p>
+      <p>${ai?t('AI starts with AIAA 2205. Choose Data or select DSAA 1001 explicitly to add the DSA introduction.','人工智能专业默认先修 AIAA 2205。选择「数据」兴趣方向或直接指定 DSAA 1001 可加选数据科学导论。'):t('C++ (UFUG 2601) normally starts in Year 2. Select Advanced programming to try it in Year 1 fall. Hard difficulty alone keeps it in Year 2.','C++（UFUG 2601）通常安排在大二。编程基础选择「基础扎实」时可尝试提前至大一秋季。仅选择「进阶」难度仍安排在大二。')}</p>
       <label class="toggle"><input type="checkbox" id="profileSummer" ${s.summer?'checked':''}>${t('Allow summer courses','允许安排暑期课程')}</label><small>${summerText()}</small>
       ${section(t('Interests','兴趣方向'),`<div class="tags-choice">${interestTags.map(k=>`<label><input type="checkbox" value="${esc(k)}" name="profileTag" ${s.interests.includes(k)?'checked':''}> ${esc(areas.includes(k)?areaName(k):'#'+k)}</label>`).join('')}</div>`)}
       ${section(t('Three strategies','三种推荐策略'),`<p>${ai?t('Compare a balanced workload, Honors and advanced AI electives, and a pathway tailored to your goals. Your original plan is kept.','均衡发展会分散学期负担，学术挑战会尝试荣誉课和进阶人工智能选修课，目标导向会优先考虑你的兴趣和指定课程。原方案保留。'):t('Balance the workload, try Honors and DSAA alternatives, or prioritize your goal and target course. Compare all three while keeping the original.','均衡发展会分散学期负担，学术挑战优先考虑荣誉课和 DSAA 课程，目标导向会结合兴趣、发展目标和指定课程。生成后可直接对比，原方案保留。')}</p>`)}`,
@@ -4354,9 +4529,9 @@ window.SYLLABI = {"AIAA1010":[{"key":"AIAA1010","term":"2026S","unit":"week","ou
       loadYear(Number(el.value));save();render();return;
     }
     if(id==='goalSelect'){change(()=>state.goal=el.value);return}
-    if(id==='difficulty'){change(()=>state.difficulty=el.value);return}
+    if(id==='difficulty'){change(()=>{state.difficulty=el.value;delete state.preparation});return}
     if(id==='targetCourse'){change(()=>{state.target=el.value;if(state.target)state.over=[]});return}
-    if(id==='spreadLoad'){change(()=>state.spread=el.checked);return}
+    if(id==='spreadLoad'){change(()=>state.spread=el.value==='true');return}
     if(id==='summerToggle'){
       change(()=>{state.summer=el.checked});return;
     }
